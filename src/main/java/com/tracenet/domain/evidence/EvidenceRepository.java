@@ -1,5 +1,7 @@
 package com.tracenet.domain.evidence;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -12,6 +14,10 @@ import java.util.UUID;
 public interface EvidenceRepository extends JpaRepository<Evidence, UUID> {
 
     List<Evidence> findByInvestigationIdOrderByUploadedAtDesc(UUID investigationId);
+
+    Page<Evidence> findByInvestigationIdOrderByUploadedAtDesc(UUID investigationId, Pageable pageable);
+
+    Optional<Evidence> findByIdAndInvestigationId(UUID id, UUID investigationId);
 
     Optional<Evidence> findByInvestigationIdAndSha256Hash(UUID investigationId, String sha256Hash);
 

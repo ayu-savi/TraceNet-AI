@@ -15,6 +15,8 @@ public interface ProcessingJobRepository extends JpaRepository<ProcessingJob, UU
 
     Optional<ProcessingJob> findTopByEvidenceIdOrderByCreatedAtDesc(UUID evidenceId);
 
+    List<ProcessingJob> findByEvidenceIdOrderByCreatedAtDesc(UUID evidenceId);
+
     List<ProcessingJob> findByInvestigationIdOrderByCreatedAtDesc(UUID investigationId);
 
     List<ProcessingJob> findByStatus(JobStatus status);

@@ -23,6 +23,8 @@ public interface ForensicEventRepository extends JpaRepository<ForensicEvent, UU
 
     Optional<ForensicEvent> findByEventFingerprint(String eventFingerprint);
 
+    Optional<ForensicEvent> findByIdAndInvestigationId(UUID id, UUID investigationId);
+
     boolean existsByEventFingerprint(String eventFingerprint);
 
     long countByInvestigationId(UUID investigationId);
