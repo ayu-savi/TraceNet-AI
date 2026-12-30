@@ -7,11 +7,14 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface ForensicEventRepository extends JpaRepository<ForensicEvent, UUID>, JpaSpecificationExecutor<ForensicEvent> {
+
+    List<ForensicEvent> findByInvestigationIdOrderByTimestampUtcAsc(UUID investigationId);
 
     Page<ForensicEvent> findByInvestigationIdOrderByTimestampUtcDesc(UUID investigationId, Pageable pageable);
 
