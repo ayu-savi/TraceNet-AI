@@ -3,6 +3,7 @@ import { Link, Route, Routes, NavLink, useNavigate, useParams, useSearchParams, 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EvidenceVaultTab } from '../components/evidence/EvidenceVaultTab';
 import { RawEventsViewer } from '../components/evidence/RawEventsViewer';
+import { EntitiesTab } from '../components/entity/EntitiesTab';
 import {
   addInvestigationMember,
   getInvestigation,
@@ -25,6 +26,7 @@ import {
   Cpu,
   FileSearch,
   FileText,
+  Fingerprint,
   Info,
   Layers,
   Network,
@@ -299,6 +301,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
     { label: 'Overview', to: `/investigations/${investigation.id}/overview`, icon: Info },
     { label: 'Evidence', to: `/investigations/${investigation.id}/evidence`, icon: FileSearch },
     { label: 'Events', to: `/investigations/${investigation.id}/events`, icon: Layers },
+    { label: 'Entities', to: `/investigations/${investigation.id}/entities`, icon: Fingerprint },
     { label: 'Graph', to: `/investigations/${investigation.id}/graph`, icon: Network },
     { label: 'Timeline', to: `/investigations/${investigation.id}/timeline`, icon: Clock },
     { label: 'Threats', to: `/investigations/${investigation.id}/threats`, icon: ShieldAlert },
@@ -393,6 +396,10 @@ export const InvestigationWorkspacePage: React.FC = () => {
               initialEvidenceId={searchParams.get('evidenceId') ?? ''}
             />
           }
+        />
+        <Route
+          path="entities"
+          element={<EntitiesTab investigationId={investigation.id} />}
         />
         <Route
           path="graph"
