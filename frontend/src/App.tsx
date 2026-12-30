@@ -50,16 +50,34 @@ export const App: React.FC = () => {
                   <Route
                     path="/graph"
                     element={
-                      <div className="p-8 text-center text-slate-400 font-mono text-sm border border-slate-800 rounded-xl bg-[#0a0f1d]">
-                        Cytoscape.js Relationship Graph will be delivered in Phase 5.
+                      <div className="p-8 text-center text-slate-300 font-mono text-sm border border-obsidian-800 rounded-xl bg-obsidian-900 space-y-3">
+                        <div>Relationship Graph is scoped per investigation.</div>
+                        <div className="text-xs text-slate-400">
+                          Open a case in the registry and switch to its Graph tab to explore entity links.
+                        </div>
+                        <Link
+                          to="/investigations"
+                          className="inline-block px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs uppercase tracking-wider transition-colors"
+                        >
+                          Go to Investigations
+                        </Link>
                       </div>
                     }
                   />
                   <Route
                     path="/timeline"
                     element={
-                      <div className="p-8 text-center text-slate-400 font-mono text-sm border border-slate-800 rounded-xl bg-[#0a0f1d]">
-                        Chronological Incident Timeline will be delivered in Phase 5.
+                      <div className="p-8 text-center text-slate-300 font-mono text-sm border border-obsidian-800 rounded-xl bg-obsidian-900 space-y-3">
+                        <div>Incident Timeline is scoped per investigation.</div>
+                        <div className="text-xs text-slate-400">
+                          Open a case in the registry and switch to its Timeline tab to inspect events chronologically.
+                        </div>
+                        <Link
+                          to="/investigations"
+                          className="inline-block px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs uppercase tracking-wider transition-colors"
+                        >
+                          Go to Investigations
+                        </Link>
                       </div>
                     }
                   />

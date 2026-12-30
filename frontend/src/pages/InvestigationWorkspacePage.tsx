@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EvidenceVaultTab } from '../components/evidence/EvidenceVaultTab';
 import { RawEventsViewer } from '../components/evidence/RawEventsViewer';
 import { EntitiesTab } from '../components/entity/EntitiesTab';
+import { GraphTab } from '../components/graph/GraphTab';
+import { TimelineTab } from '../components/timeline/TimelineTab';
 import {
   addInvestigationMember,
   getInvestigation,
@@ -403,11 +405,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
         />
         <Route
           path="graph"
-          element={<PlaceholderTab title="Relationship Graph" phase="Phase 5" />}
+          element={<GraphTab investigationId={investigation.id} />}
         />
         <Route
           path="timeline"
-          element={<PlaceholderTab title="Incident Timeline" phase="Phase 5" />}
+          element={<TimelineTab investigationId={investigation.id} />}
         />
         <Route
           path="threats"
