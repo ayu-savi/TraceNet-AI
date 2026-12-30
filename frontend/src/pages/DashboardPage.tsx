@@ -1,6 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
+import { getDashboardSummary } from '../api/investigations';
 import { useAuthStore } from '../stores/authStore';
+import {
+  PriorityBadge,
+  StatusBadge,
+} from '../components/investigation/InvestigationBadges';
 import {
   FolderLock,
   FileSearch,
@@ -9,7 +16,8 @@ import {
   Server,
   Layers,
   CheckCircle2,
-  AlertTriangle,
+  ArrowRight,
+  Clock,
 } from 'lucide-react';
 
 interface HealthTelemetry {
@@ -28,34 +36,55 @@ interface HealthStatus {
   telemetry?: HealthTelemetry;
 }
 
+interface HealthQueryResult {
+  health: HealthStatus;
+  latencyMs: number | null;
+}
+
 export const DashboardPage: React.FC = () => {
   const { user } = useAuthStore();
-  const [healthStatus, setHealthStatus] = useState<HealthStatus | null>(null);
-  const [backendLatency, setBackendLatency] = useState<number | null>(null);
 
-  useEffect(() => {
-    const checkHealth = async () => {
+  const { data: healthResult } = useQuery<HealthQueryResult>({
+    queryKey: ['system-health'],
+    queryFn: async () => {
       const start = performance.now();
       try {
         const res = await apiClient.get('/health');
-        setBackendLatency(Math.round(performance.now() - start));
-        setHealthStatus(res.data.data);
-      } catch (e) {
-        setHealthStatus({ status: 'OFFLINE' });
+        return {
+          health: res.data.data as HealthStatus,
+          latencyMs: Math.round(performance.now() - start),
+        };
+      } catch {
+        return {
+          health: { status: 'OFFLINE' },
+          latencyMs: null,
+        };
       }
-    };
-    checkHealth();
-  }, []);
+    },
+    staleTime: 30_000,
+  });
+
+  const {
+    data: summary,
+    isLoading: summaryLoading,
+    isError: summaryError,
+  } = useQuery({
+    queryKey: ['dashboard-summary'],
+    queryFn: getDashboardSummary,
+  });
+
+  const healthStatus = healthResult?.health ?? null;
+  const backendLatency = healthResult?.latencyMs ?? null;
 
   return (
     <div className="space-y-6">
       {/* Top Welcome & Mission Banner */}
-      <div className="bg-gradient-to-r from-[#0d1527] to-[#0a0f1d] border border-slate-800 rounded-xl p-6 relative overflow-hidden">
+      <div className="bg-gradient-to-r from-obsidian-900 to-obsidian-850 border border-obsidian-800 rounded-xl p-6 relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center space-x-2 text-xs font-mono text-amber-500 mb-1">
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
-              <span>PHASE 1 FOUNDATION OPERATIONAL</span>
+            <div className="flex items-center space-x-2 text-xs font-mono text-gold-500 mb-1">
+              <span className="w-2 h-2 rounded-full bg-gold-500 animate-ping"></span>
+              <span>PHASE 2 WORKSPACES OPERATIONAL</span>
             </div>
             <h1 className="text-2xl font-bold text-slate-100">
               Welcome, {user?.fullName || 'Investigator'}
@@ -68,13 +97,19 @@ export const DashboardPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center space-x-3 bg-slate-900/90 border border-slate-800 px-4 py-2.5 rounded-lg font-mono text-xs">
+          <div className="flex items-center space-x-3 bg-obsidian-950/90 border border-obsidian-800 px-4 py-2.5 rounded-lg font-mono text-xs">
             <Server className="w-4 h-4 text-cyan-400" />
             <div>
               <div className="text-slate-400 text-[10px]">BACKEND TELEMETRY</div>
-              <div className="text-emerald-400 font-semibold flex items-center space-x-1.5">
-                <span>{healthStatus?.status || 'CONNECTED'}</span>
-                {backendLatency && <span className="text-slate-400">({backendLatency}ms)</span>}
+              <div
+                className={`font-semibold flex items-center space-x-1.5 ${
+                  healthStatus?.status === 'OFFLINE' ? 'text-rose-400' : 'text-emerald-400'
+                }`}
+              >
+                <span>{healthStatus?.status || 'CHECKING'}</span>
+                {backendLatency !== null && (
+                  <span className="text-slate-400">({backendLatency}ms)</span>
+                )}
               </div>
             </div>
           </div>
@@ -83,110 +118,174 @@ export const DashboardPage: React.FC = () => {
 
       {/* Forensic Metric Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-[#0a0f1d] border border-slate-800/80 rounded-xl p-5 hover:border-amber-500/30 transition-all">
+        <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-5 hover:border-gold-500/40 transition-all">
           <div className="flex items-center justify-between text-slate-400 mb-3">
-            <span className="text-xs font-mono font-medium">ACTIVE CASES</span>
-            <FolderLock className="w-4 h-4 text-amber-500" />
+            <span className="text-xs font-mono font-medium">TOTAL CASES</span>
+            <FolderLock className="w-4 h-4 text-gold-500" />
           </div>
-          <div className="text-2xl font-bold font-mono text-slate-100">0</div>
-          <div className="text-[11px] text-slate-400 font-mono mt-1">Ready for Phase 2 Workspaces</div>
+          <div className="text-2xl font-bold font-mono text-slate-100">
+            {summaryLoading ? '—' : summary?.totalInvestigations ?? 0}
+          </div>
+          <div className="text-[11px] text-slate-400 font-mono mt-1">
+            {summary
+              ? `${summary.openInvestigations} open · ${summary.activeInvestigations} active`
+              : 'Accessible investigation cases'}
+          </div>
         </div>
 
-        <div className="bg-[#0a0f1d] border border-slate-800/80 rounded-xl p-5 hover:border-amber-500/30 transition-all">
+        <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-5 hover:border-gold-500/40 transition-all">
           <div className="flex items-center justify-between text-slate-400 mb-3">
             <span className="text-xs font-mono font-medium">CAS VAULT OBJECTS</span>
             <FileSearch className="w-4 h-4 text-cyan-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-slate-100">0 MB</div>
-          <div className="text-[11px] text-slate-400 font-mono mt-1">SHA-256 CAS Vault Ready</div>
+          <div className="text-2xl font-bold font-mono text-slate-100">
+            {summaryLoading ? '—' : summary?.totalEvidenceIngested ?? 0}
+          </div>
+          <div className="text-[11px] text-slate-400 font-mono mt-1">
+            SHA-256 ingestion lands in Phase 3
+          </div>
         </div>
 
-        <div className="bg-[#0a0f1d] border border-slate-800/80 rounded-xl p-5 hover:border-amber-500/30 transition-all">
+        <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-5 hover:border-gold-500/40 transition-all">
           <div className="flex items-center justify-between text-slate-400 mb-3">
             <span className="text-xs font-mono font-medium">PARSED EVENTS</span>
             <Layers className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-slate-100">0</div>
-          <div className="text-[11px] text-slate-400 font-mono mt-1">Parsers initialized (Phase 3)</div>
+          <div className="text-2xl font-bold font-mono text-slate-100">
+            {summaryLoading ? '—' : summary?.totalEventsProcessed ?? 0}
+          </div>
+          <div className="text-[11px] text-slate-400 font-mono mt-1">
+            Parsers land in Phase 3
+          </div>
         </div>
 
-        <div className="bg-[#0a0f1d] border border-slate-800/80 rounded-xl p-5 hover:border-amber-500/30 transition-all">
+        <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-5 hover:border-gold-500/40 transition-all">
           <div className="flex items-center justify-between text-slate-400 mb-3">
-            <span className="text-xs font-mono font-medium">THREAT SCORE</span>
+            <span className="text-xs font-mono font-medium">CRITICAL ALERTS</span>
             <ShieldAlert className="w-4 h-4 text-rose-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-slate-100">0 / 100</div>
-          <div className="text-[11px] text-slate-400 font-mono mt-1">Incident scoring active</div>
+          <div className="text-2xl font-bold font-mono text-slate-100">
+            {summaryLoading ? '—' : summary?.criticalAlertsCount ?? 0}
+          </div>
+          <div className="text-[11px] text-slate-400 font-mono mt-1">
+            Threat scoring lands in Phase 6
+          </div>
         </div>
       </div>
 
-      {/* Forensic System Verification Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[#0a0f1d] border border-slate-800 rounded-xl p-5">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800/80 mb-4">
+      {/* Recent Investigations + System Verification */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 bg-obsidian-900 border border-obsidian-800 rounded-xl p-5">
+          <div className="flex items-center justify-between pb-3 border-b border-obsidian-800 mb-4">
             <h2 className="text-sm font-semibold text-slate-200 font-mono flex items-center space-x-2">
-              <Activity className="w-4 h-4 text-amber-500" />
-              <span>SECURITY & SYSTEM INVARIANTS</span>
+              <Clock className="w-4 h-4 text-gold-500" />
+              <span>RECENT INVESTIGATIONS</span>
+            </h2>
+            <Link
+              to="/investigations"
+              className="text-xs font-mono text-gold-400 hover:text-gold-500 flex items-center space-x-1 transition-colors"
+            >
+              <span>View Registry</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          {summaryLoading ? (
+            <div className="py-10 text-center text-xs font-mono text-slate-400">
+              Loading investigations...
+            </div>
+          ) : summaryError ? (
+            <div className="py-10 text-center text-xs font-mono text-rose-400">
+              Failed to load dashboard summary. Verify backend availability.
+            </div>
+          ) : summary && summary.recentInvestigations.length > 0 ? (
+            <div className="divide-y divide-obsidian-800">
+              {summary.recentInvestigations.map((inv) => (
+                <Link
+                  key={inv.id}
+                  to={`/investigations/${inv.id}`}
+                  className="flex items-center justify-between py-3 px-2 -mx-2 rounded-lg hover:bg-obsidian-850 transition-colors gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center space-x-2">
+                      <span className="text-[11px] font-mono text-cyan-400 font-semibold">
+                        {inv.referenceCode}
+                      </span>
+                      <StatusBadge status={inv.status} />
+                      <PriorityBadge priority={inv.priority} />
+                    </div>
+                    <div className="text-sm font-medium text-slate-100 truncate mt-1">
+                      {inv.title}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                      Lead: {inv.leadInvestigatorName} · {inv.memberCount}{' '}
+                      {inv.memberCount === 1 ? 'member' : 'members'}
+                    </div>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    <div className="text-[10px] font-mono text-slate-400">
+                      {new Date(inv.updatedAt).toLocaleDateString()}
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-500 ml-auto mt-1" />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="py-10 text-center space-y-3">
+              <div className="text-xs font-mono text-slate-400">
+                No accessible investigations yet.
+              </div>
+              <Link
+                to="/investigations"
+                className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs font-mono uppercase tracking-wider transition-colors"
+              >
+                <span>Open Investigations</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          )}
+        </div>
+
+        <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-5">
+          <div className="flex items-center justify-between pb-3 border-b border-obsidian-800 mb-4">
+            <h2 className="text-sm font-semibold text-slate-200 font-mono flex items-center space-x-2">
+              <Activity className="w-4 h-4 text-gold-500" />
+              <span>SYSTEM INVARIANTS</span>
             </h2>
             <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/40 border border-emerald-800 px-2 py-0.5 rounded">
-              VERIFIED
+              LIVE
             </span>
           </div>
 
           <div className="space-y-3 font-mono text-xs">
-            <div className="flex items-center justify-between p-2.5 bg-slate-900/60 rounded border border-slate-800">
-              <span className="text-slate-300">Stateless JWT Authentication</span>
+            <div className="flex items-center justify-between p-2.5 bg-obsidian-950/60 rounded border border-obsidian-800">
+              <span className="text-slate-300">JWT Auth</span>
               <span className="text-emerald-400 font-semibold flex items-center space-x-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>ACTIVE</span>
               </span>
             </div>
-            <div className="flex items-center justify-between p-2.5 bg-slate-900/60 rounded border border-slate-800">
-              <span className="text-slate-300">Flyway Database Migrations</span>
+            <div className="flex items-center justify-between p-2.5 bg-obsidian-950/60 rounded border border-obsidian-800">
+              <span className="text-slate-300">Flyway Schema</span>
               <span className="text-emerald-400 font-semibold flex items-center space-x-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>V1 COMPLETE</span>
+                <span>V2 READY</span>
               </span>
             </div>
-            <div className="flex items-center justify-between p-2.5 bg-slate-900/60 rounded border border-slate-800">
-              <span className="text-slate-300">Reverse Proxy (`/api` → `:8080`)</span>
-              <span className="text-emerald-400 font-semibold flex items-center space-x-1">
+            <div className="flex items-center justify-between p-2.5 bg-obsidian-950/60 rounded border border-obsidian-800">
+              <span className="text-slate-300">Case Access Guard</span>
+              <span className="text-cyan-400 font-semibold flex items-center space-x-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>ONLINE</span>
+                <span>ENABLED</span>
               </span>
             </div>
-            <div className="flex items-center justify-between p-2.5 bg-slate-900/60 rounded border border-slate-800">
-              <span className="text-slate-300">Obsidian & Gold Design System</span>
-              <span className="text-amber-400 font-semibold flex items-center space-x-1">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>RENDERED</span>
+            <div className="flex items-center justify-between p-2.5 bg-obsidian-950/60 rounded border border-obsidian-800">
+              <span className="text-slate-300">Pending Review</span>
+              <span className="text-gold-400 font-semibold">
+                {summaryLoading ? '—' : summary?.pendingReviewInvestigations ?? 0}
               </span>
             </div>
-          </div>
-        </div>
-
-        <div className="bg-[#0a0f1d] border border-slate-800 rounded-xl p-5">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800/80 mb-4">
-            <h2 className="text-sm font-semibold text-slate-200 font-mono flex items-center space-x-2">
-              <AlertTriangle className="w-4 h-4 text-cyan-400" />
-              <span>FORENSIC TELEMETRY ENGINE</span>
-            </h2>
-            <span className="text-[10px] font-mono text-cyan-400 bg-cyan-950/40 border border-cyan-800 px-2 py-0.5 rounded">
-              PHASE 1
-            </span>
-          </div>
-
-          <div className="p-4 bg-slate-900/40 border border-slate-800/60 rounded-lg text-xs text-slate-400 leading-relaxed space-y-2">
-            <p>
-              The platform foundation has been initialized following the approved Phase 1
-              architectural blueprint. User sessions are verified via RFC 7519 tokens with
-              investigator roles enforced at the gateway.
-            </p>
-            <p>
-              Subsequent phases will provision isolated investigation workspaces (Phase 2),
-              Content-Addressable Storage file vaults with durable upload leases (Phase 3), and
-              deterministic entity correlation (Phase 4).
-            </p>
           </div>
         </div>
       </div>

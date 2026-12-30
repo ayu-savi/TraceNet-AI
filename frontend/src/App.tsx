@@ -5,6 +5,8 @@ import { AppShell } from './components/layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { InvestigationsPage } from './pages/InvestigationsPage';
+import { InvestigationWorkspacePage } from './pages/InvestigationWorkspacePage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
@@ -26,14 +28,8 @@ export const App: React.FC = () => {
                 <Routes>
                   <Route path="/" element={<Navigate to="/dashboard" replace />} />
                   <Route path="/dashboard" element={<DashboardPage />} />
-                  <Route
-                    path="/investigations"
-                    element={
-                      <div className="p-8 text-center text-slate-400 font-mono text-sm border border-slate-800 rounded-xl bg-[#0a0f1d]">
-                        Investigation Workspaces will be delivered in Phase 2.
-                      </div>
-                    }
-                  />
+                  <Route path="/investigations" element={<InvestigationsPage />} />
+                  <Route path="/investigations/:id/*" element={<InvestigationWorkspacePage />} />
                   <Route
                     path="/evidence"
                     element={
