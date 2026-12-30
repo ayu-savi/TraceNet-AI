@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Link, Route, Routes, NavLink, useParams, Navigate } from 'react-router-dom';
+import { Link, Route, Routes, NavLink, useNavigate, useParams, useSearchParams, Navigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { EvidenceVaultTab } from '../components/evidence/EvidenceVaultTab';
+import { RawEventsViewer } from '../components/evidence/RawEventsViewer';
 import {
   addInvestigationMember,
   getInvestigation,
@@ -24,6 +26,7 @@ import {
   FileSearch,
   FileText,
   Info,
+  Layers,
   Network,
   ShieldAlert,
   Trash2,
@@ -243,6 +246,8 @@ const PlaceholderTab: React.FC<{ title: string; phase: string }> = ({ title, pha
 
 export const InvestigationWorkspacePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
   const {
@@ -293,6 +298,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
   const tabs = [
     { label: 'Overview', to: `/investigations/${investigation.id}/overview`, icon: Info },
     { label: 'Evidence', to: `/investigations/${investigation.id}/evidence`, icon: FileSearch },
+    { label: 'Events', to: `/investigations/${investigation.id}/events`, icon: Layers },
     { label: 'Graph', to: `/investigations/${investigation.id}/graph`, icon: Network },
     { label: 'Timeline', to: `/investigations/${investigation.id}/timeline`, icon: Clock },
     { label: 'Threats', to: `/investigations/${investigation.id}/threats`, icon: ShieldAlert },
@@ -370,7 +376,23 @@ export const InvestigationWorkspacePage: React.FC = () => {
         <Route path="overview" element={<OverviewTab investigation={investigation} />} />
         <Route
           path="evidence"
-          element={<PlaceholderTab title="Evidence Vault" phase="Phase 3" />}
+          element={
+            <EvidenceVaultTab
+              investigationId={investigation.id}
+              onInspectEvents={(evidenceId) =>
+                navigate(`/investigations/${investigation.id}/events?evidenceId=${evidenceId}`)
+              }
+            />
+          }
+        />
+        <Route
+          path="events"
+          element={
+            <RawEventsViewer
+              investigationId={investigation.id}
+              initialEvidenceId={searchParams.get('evidenceId') ?? ''}
+            />
+          }
         />
         <Route
           path="graph"

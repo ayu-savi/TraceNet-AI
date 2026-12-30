@@ -1,0 +1,98 @@
+import { apiClient } from './client';
+import { ApiResponse } from '../types/auth';
+import { PagedResponse } from '../types/investigation';
+import {
+  EvidenceResponse,
+  ForensicEventResponse,
+  ListEventsParams,
+  ProcessingJobResponse,
+  UploadEvidencePayload,
+} from '../types/evidence';
+
+function unwrap<T>(envelope: ApiResponse<T>, fallbackMessage: string): T {
+  if (!envelope.success || envelope.data === null) {
+    throw new Error(envelope.error?.message || fallbackMessage);
+  }
+  return envelope.data;
+}
+
+export async function uploadEvidence(
+  investigationId: string,
+  payload: UploadEvidencePayload
+): Promise<EvidenceResponse> {
+  const formData = new FormData();
+  formData.append('file', payload.file);
+  if (payload.fileType) {
+    formData.append('fileType', payload.fileType);
+  }
+  if (payload.sourceAttribution?.trim()) {
+    formData.append('sourceAttribution', payload.sourceAttribution.trim());
+  }
+  if (payload.description?.trim()) {
+    formData.append('description', payload.description.trim());
+  }
+
+  const res = await apiClient.post<ApiResponse<EvidenceResponse>>(
+    `/investigations/${investigationId}/evidence`,
+    formData,
+    {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    }
+  );
+  return unwrap(res.data, 'Failed to upload evidence file');
+}
+
+export async function listEvidence(
+  investigationId: string,
+  page = 0,
+  size = 20
+): Promise<PagedResponse<EvidenceResponse>> {
+  const res = await apiClient.get<ApiResponse<PagedResponse<EvidenceResponse>>>(
+    `/investigations/${investigationId}/evidence`,
+    { params: { page, size } }
+  );
+  return unwrap(res.data, 'Failed to load evidence vault');
+}
+
+export async function getEvidence(
+  investigationId: string,
+  evidenceId: string
+): Promise<EvidenceResponse> {
+  const res = await apiClient.get<ApiResponse<EvidenceResponse>>(
+    `/investigations/${investigationId}/evidence/${evidenceId}`
+  );
+  return unwrap(res.data, 'Failed to load evidence record');
+}
+
+export async function listEvidenceJobs(
+  investigationId: string,
+  evidenceId: string
+): Promise<ProcessingJobResponse[]> {
+  const res = await apiClient.get<ApiResponse<ProcessingJobResponse[]>>(
+    `/investigations/${investigationId}/evidence/${evidenceId}/jobs`
+  );
+  return unwrap(res.data, 'Failed to load processing jobs');
+}
+
+export async function listEvents(
+  investigationId: string,
+  params: ListEventsParams = {}
+): Promise<PagedResponse<ForensicEventResponse>> {
+  const res = await apiClient.get<ApiResponse<PagedResponse<ForensicEventResponse>>>(
+    `/investigations/${investigationId}/events`,
+    { params }
+  );
+  return unwrap(res.data, 'Failed to load parsed forensic events');
+}
+
+export async function getEvent(
+  investigationId: string,
+  eventId: string
+): Promise<ForensicEventResponse> {
+  const res = await apiClient.get<ApiResponse<ForensicEventResponse>>(
+    `/investigations/${investigationId}/events/${eventId}`
+  );
+  return unwrap(res.data, 'Failed to load forensic event');
+}

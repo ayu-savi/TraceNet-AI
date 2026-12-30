@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
 import { useAuthStore } from './stores/authStore';
 import { AppShell } from './components/layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
@@ -33,8 +33,17 @@ export const App: React.FC = () => {
                   <Route
                     path="/evidence"
                     element={
-                      <div className="p-8 text-center text-slate-400 font-mono text-sm border border-slate-800 rounded-xl bg-[#0a0f1d]">
-                        Atomic CAS Evidence Vault will be delivered in Phase 3.
+                      <div className="p-8 text-center text-slate-300 font-mono text-sm border border-obsidian-800 rounded-xl bg-obsidian-900 space-y-3">
+                        <div>Evidence Vault is scoped per investigation.</div>
+                        <div className="text-xs text-slate-400">
+                          Open a case in the registry and switch to its Evidence tab to upload or inspect artifacts.
+                        </div>
+                        <Link
+                          to="/investigations"
+                          className="inline-block px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs uppercase tracking-wider transition-colors"
+                        >
+                          Go to Investigations
+                        </Link>
                       </div>
                     }
                   />
