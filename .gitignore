@@ -1,0 +1,40 @@
+# Build & Dependency Artifacts
+target/
+!.mvn/wrapper/maven-wrapper.jar
+node_modules/
+dist/
+build/
+*.class
+
+# Forensic Vault Storage & Staging (Never commit evidence to Git)
+data/
+data/evidence_storage/
+data/evidence_storage/.tmp/
+data/evidence_storage/.quarantine/
+
+# Environment & IDE
+.env
+.env.local
+*.env
+.idea/
+*.iml
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+Thumbs.db
+
+# Local Docs & AI Agent Files (Never commit or push)
+docs/
+AGENTS.md
+.github/modernize/
+
+# Log files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
