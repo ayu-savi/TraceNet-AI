@@ -1,0 +1,25 @@
+package com.tracenet.domain.evidence;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public interface EvidenceRepository extends JpaRepository<Evidence, UUID> {
+
+    List<Evidence> findByInvestigationIdOrderByUploadedAtDesc(UUID investigationId);
+
+    Optional<Evidence> findByInvestigationIdAndSha256Hash(UUID investigationId, String sha256Hash);
+
+    boolean existsByInvestigationIdAndSha256Hash(UUID investigationId, String sha256Hash);
+
+    long countByInvestigationId(UUID investigationId);
+
+    long countByInvestigationIdIn(Collection<UUID> investigationIds);
+
+    List<Evidence> findByStatusNot(EvidenceStatus status);
+}
