@@ -1,0 +1,17 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:tracenet_db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERS=HIGH;DB_CLOSE_DELAY=-1
+    username: tracenet
+    password: tracenet_dev_secret
+    driver-class-name: org.h2.Driver
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+  flyway:
+    enabled: false
+
+logging:
+  level:
+    com.tracenet: INFO
