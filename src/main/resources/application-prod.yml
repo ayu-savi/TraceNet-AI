@@ -1,0 +1,55 @@
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+
+spring:
+  application:
+    name: tracenet-ai
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      connection-timeout: 5000
+      maximum-pool-size: ${SPRING_DATASOURCE_POOL_SIZE:20}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+tracenet:
+  security:
+    jwt:
+      secret: ${TRACENET_JWT_SECRET}
+      expiration-ms: ${TRACENET_JWT_EXPIRATION_MS:86400000}
+  storage:
+    cas-root: ${TRACENET_CAS_ROOT:/var/lib/tracenet/evidence_storage}
+    reports-root: ${TRACENET_REPORTS_ROOT:/var/lib/tracenet/reports}
+  ai:
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-2.0-flash}
+
+logging:
+  level:
+    root: INFO
+    com.tracenet: INFO
+    org.springframework.security: WARN

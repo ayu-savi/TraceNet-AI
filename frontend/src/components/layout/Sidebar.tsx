@@ -68,13 +68,13 @@ export const Sidebar: React.FC = () => {
       </nav>
 
       {/* Forensic Node Identity */}
-      <div className="p-4 border-t border-slate-800/80 bg-[#070a13]/80">
+      <div className="p-4 border-t border-obsidian-800 bg-obsidian-950/80">
         <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1">
-          <span>CAS VAULT NODE</span>
-          <span className="text-emerald-400">READY</span>
+          <span>CAS VAULT</span>
+          <span className="text-cyan-400">SHA-256</span>
         </div>
         <div className="text-[10px] font-mono text-slate-400 truncate">
-          SHA256: 42a78fbc...0d5b
+          Immutable • Read-Only
         </div>
       </div>
     </aside>

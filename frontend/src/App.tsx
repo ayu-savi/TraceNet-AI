@@ -7,6 +7,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { InvestigationsPage } from './pages/InvestigationsPage';
 import { InvestigationWorkspacePage } from './pages/InvestigationWorkspacePage';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
@@ -25,7 +26,8 @@ export const App: React.FC = () => {
           element={
             <ProtectedRoute>
               <AppShell>
-                <Routes>
+                <ErrorBoundary>
+                  <Routes>
                   <Route path="/" element={<Navigate to="/dashboard" replace />} />
                   <Route path="/dashboard" element={<DashboardPage />} />
                   <Route path="/investigations" element={<InvestigationsPage />} />
@@ -135,12 +137,13 @@ export const App: React.FC = () => {
                   <Route
                     path="/settings"
                     element={
-                      <div className="p-8 text-center text-slate-400 font-mono text-sm border border-slate-800 rounded-xl bg-[#0a0f1d]">
-                        Settings & Tamper-Evident Audit Logs view.
+                      <div className="p-8 text-center text-slate-400 font-mono text-sm border border-obsidian-800 rounded-xl bg-obsidian-900">
+                        Settings &amp; Tamper-Evident Audit Logs view.
                       </div>
                     }
                   />
-                </Routes>
+                  </Routes>
+                </ErrorBoundary>
               </AppShell>
             </ProtectedRoute>
           }
