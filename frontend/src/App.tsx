@@ -84,8 +84,17 @@ export const App: React.FC = () => {
                   <Route
                     path="/threats"
                     element={
-                      <div className="p-8 text-center text-slate-400 font-mono text-sm border border-slate-800 rounded-xl bg-[#0a0f1d]">
-                        Threat Assessment & MITRE ATT&CK Matrix will be delivered in Phase 6.
+                      <div className="p-8 text-center text-slate-300 font-mono text-sm border border-obsidian-800 rounded-xl bg-obsidian-900 space-y-3">
+                        <div>Threat Assessment &amp; Alerts are scoped per investigation.</div>
+                        <div className="text-xs text-slate-400">
+                          Open a case in the registry and switch to its Threats tab to score risk and triage alerts.
+                        </div>
+                        <Link
+                          to="/investigations"
+                          className="inline-block px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs uppercase tracking-wider transition-colors"
+                        >
+                          Go to Investigations
+                        </Link>
                       </div>
                     }
                   />

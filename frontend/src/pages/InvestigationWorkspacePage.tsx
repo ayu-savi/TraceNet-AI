@@ -6,6 +6,9 @@ import { RawEventsViewer } from '../components/evidence/RawEventsViewer';
 import { EntitiesTab } from '../components/entity/EntitiesTab';
 import { GraphTab } from '../components/graph/GraphTab';
 import { TimelineTab } from '../components/timeline/TimelineTab';
+import { ThreatsTab } from '../components/threat/ThreatsTab';
+import { ThreatScoreGauge } from '../components/threat/ThreatScoreGauge';
+import { getThreatSummary } from '../api/threats';
 import {
   addInvestigationMember,
   getInvestigation,
@@ -60,6 +63,11 @@ const OverviewTab: React.FC<{ investigation: Investigation }> = ({ investigation
   const [roleInCase, setRoleInCase] = useState<InvestigationMemberRole>('INVESTIGATOR');
   const [memberError, setMemberError] = useState<string | null>(null);
 
+  const { data: threatSummary } = useQuery({
+    queryKey: ['threat-summary', investigation.id],
+    queryFn: () => getThreatSummary(investigation.id),
+  });
+
   const addMemberMutation = useMutation({
     mutationFn: () =>
       addInvestigationMember(investigation.id, {
@@ -112,6 +120,30 @@ const OverviewTab: React.FC<{ investigation: Investigation }> = ({ investigation
           <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
             {investigation.description || 'No description provided for this investigation yet.'}
           </p>
+        </div>
+
+        <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+          <ThreatScoreGauge
+            score={threatSummary?.riskScore ?? 0}
+            severity={threatSummary?.overallSeverity ?? 'LOW'}
+            compact
+          />
+          <div className="flex items-center space-x-4 font-mono text-xs">
+            <div>
+              <span className="text-slate-400">Open Alerts: </span>
+              <span className="text-rose-400 font-semibold">{threatSummary?.openAlerts ?? 0}</span>
+            </div>
+            <div>
+              <span className="text-slate-400">Total: </span>
+              <span className="text-slate-200 font-semibold">{threatSummary?.totalAlerts ?? 0}</span>
+            </div>
+            <Link
+              to={`/investigations/${investigation.id}/threats`}
+              className="px-3 py-1.5 rounded-lg border border-gold-500/40 bg-gold-500/10 text-gold-400 hover:bg-gold-500/20 text-[11px] transition-colors"
+            >
+              Open Threats →
+            </Link>
+          </div>
         </div>
 
         <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 font-mono text-xs">
@@ -413,7 +445,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
         />
         <Route
           path="threats"
-          element={<PlaceholderTab title="Threat Assessment & MITRE ATT&CK" phase="Phase 6" />}
+          element={<ThreatsTab investigationId={investigation.id} />}
         />
         <Route
           path="assistant"
