@@ -8,6 +8,8 @@ import { GraphTab } from '../components/graph/GraphTab';
 import { TimelineTab } from '../components/timeline/TimelineTab';
 import { ThreatsTab } from '../components/threat/ThreatsTab';
 import { ThreatScoreGauge } from '../components/threat/ThreatScoreGauge';
+import { AiAssistantTab } from '../components/ai/AiAssistantTab';
+import { ReportsTab } from '../components/report/ReportsTab';
 import { getThreatSummary } from '../api/threats';
 import {
   addInvestigationMember,
@@ -273,13 +275,6 @@ const OverviewTab: React.FC<{ investigation: Investigation }> = ({ investigation
   );
 };
 
-const PlaceholderTab: React.FC<{ title: string; phase: string }> = ({ title, phase }) => (
-  <div className="p-10 text-center bg-obsidian-900 border border-obsidian-800 rounded-xl font-mono text-sm text-slate-400">
-    <div className="text-slate-200 font-semibold mb-1">{title}</div>
-    <div className="text-xs text-slate-400">Scheduled for {phase}.</div>
-  </div>
-);
-
 export const InvestigationWorkspacePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -449,11 +444,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
         />
         <Route
           path="assistant"
-          element={<PlaceholderTab title="AI Investigation Copilot" phase="Phase 7" />}
+          element={<AiAssistantTab investigationId={investigation.id} />}
         />
         <Route
           path="reports"
-          element={<PlaceholderTab title="Forensic PDF Reports" phase="Phase 7" />}
+          element={<ReportsTab investigationId={investigation.id} />}
         />
       </Routes>
     </div>
