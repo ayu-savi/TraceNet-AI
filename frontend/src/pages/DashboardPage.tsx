@@ -24,6 +24,8 @@ interface HealthTelemetry {
   platform?: string;
   framework?: string;
   database?: string;
+  databaseStatus?: string;
+  schemaVersion?: string;
   security?: string;
 }
 
@@ -84,7 +86,7 @@ export const DashboardPage: React.FC = () => {
           <div>
             <div className="flex items-center space-x-2 text-xs font-mono text-gold-500 mb-1">
               <span className="w-2 h-2 rounded-full bg-gold-500 animate-ping"></span>
-              <span>PHASE 2 WORKSPACES OPERATIONAL</span>
+              <span>INVESTIGATION TERMINAL OPERATIONAL</span>
             </div>
             <h1 className="text-2xl font-bold text-slate-100">
               Welcome, {user?.fullName || 'Investigator'}
@@ -142,7 +144,7 @@ export const DashboardPage: React.FC = () => {
             {summaryLoading ? '—' : summary?.totalEvidenceIngested ?? 0}
           </div>
           <div className="text-[11px] text-slate-400 font-mono mt-1">
-            SHA-256 ingestion lands in Phase 3
+            Immutable SHA-256 evidence blobs
           </div>
         </div>
 
@@ -155,7 +157,7 @@ export const DashboardPage: React.FC = () => {
             {summaryLoading ? '—' : summary?.totalEventsProcessed ?? 0}
           </div>
           <div className="text-[11px] text-slate-400 font-mono mt-1">
-            Parsers land in Phase 3
+            Normalized across accessible cases
           </div>
         </div>
 
@@ -168,7 +170,7 @@ export const DashboardPage: React.FC = () => {
             {summaryLoading ? '—' : summary?.criticalAlertsCount ?? 0}
           </div>
           <div className="text-[11px] text-slate-400 font-mono mt-1">
-            Threat scoring lands in Phase 6
+            Open high-severity findings
           </div>
         </div>
       </div>
@@ -267,10 +269,24 @@ export const DashboardPage: React.FC = () => {
               </span>
             </div>
             <div className="flex items-center justify-between p-2.5 bg-obsidian-950/60 rounded border border-obsidian-800">
-              <span className="text-slate-300">Flyway Schema</span>
-              <span className="text-emerald-400 font-semibold flex items-center space-x-1">
+              <span className="text-slate-300">Database &amp; Schema</span>
+              <span
+                className={`font-semibold flex items-center space-x-1 ${
+                  healthStatus?.telemetry?.databaseStatus === 'UP'
+                    ? 'text-emerald-400'
+                    : healthStatus?.status === 'OFFLINE'
+                      ? 'text-rose-400'
+                      : 'text-slate-400'
+                }`}
+              >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>V2 READY</span>
+                <span>
+                  {healthStatus?.telemetry?.schemaVersion
+                    ? `${healthStatus.telemetry.schemaVersion} (${healthStatus.telemetry.databaseStatus ?? 'UP'})`
+                    : healthStatus?.status === 'OFFLINE'
+                      ? 'OFFLINE'
+                      : 'CHECKING'}
+                </span>
               </span>
             </div>
             <div className="flex items-center justify-between p-2.5 bg-obsidian-950/60 rounded border border-obsidian-800">

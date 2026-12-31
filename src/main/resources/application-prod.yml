@@ -40,6 +40,8 @@ tracenet:
     jwt:
       secret: ${TRACENET_JWT_SECRET}
       expiration-ms: ${TRACENET_JWT_EXPIRATION_MS:86400000}
+    cors:
+      allowed-origins: ${TRACENET_CORS_ALLOWED_ORIGINS:}
   storage:
     cas-root: ${TRACENET_CAS_ROOT:/var/lib/tracenet/evidence_storage}
     reports-root: ${TRACENET_REPORTS_ROOT:/var/lib/tracenet/reports}

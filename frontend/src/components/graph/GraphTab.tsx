@@ -148,9 +148,20 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
   const [ruleCodeFilter, setRuleCodeFilter] = useState('');
   const [minConfidence, setMinConfidence] = useState(0);
 
-  const [graphState, setGraphState] = useState<GraphResponse | null>(null);
+  const [expandedOverlay, setExpandedOverlay] = useState<{
+    key: string;
+    graph: GraphResponse;
+  } | null>(null);
   const [selectedNode, setSelectedNode] = useState<GraphNodeDto | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<GraphEdgeDto | null>(null);
+
+  const queryCacheKey = JSON.stringify({
+    investigationId,
+    entityTypeFilter,
+    relTypeFilter,
+    ruleCodeFilter,
+    minConfidence,
+  });
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['graph', investigationId, { entityTypeFilter, relTypeFilter, ruleCodeFilter, minConfidence }],
@@ -163,16 +174,21 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
       }),
   });
 
-  useEffect(() => {
-    if (data) {
-      setGraphState(data);
-    }
-  }, [data]);
+  const graphState =
+    expandedOverlay && expandedOverlay.key === queryCacheKey
+      ? expandedOverlay.graph
+      : (data ?? null);
 
   const expandMutation = useMutation({
     mutationFn: (entityId: string) => expandGraphNode(investigationId, entityId),
     onSuccess: (subgraph) => {
-      setGraphState((prev) => (prev ? mergeGraphData(prev, subgraph) : subgraph));
+      setExpandedOverlay((prev) => {
+        const base = prev && prev.key === queryCacheKey ? prev.graph : data;
+        return {
+          key: queryCacheKey,
+          graph: base ? mergeGraphData(base, subgraph) : subgraph,
+        };
+      });
     },
   });
 

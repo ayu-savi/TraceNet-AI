@@ -5,15 +5,20 @@ import com.tracenet.domain.user.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class JwtTokenProviderTest {
 
     private JwtTokenProvider tokenProvider;
-    private final String secret = "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+    private final String secret = Base64.getEncoder()
+            .encodeToString("test-only-jwt-secret-key-for-tracenet-ai-256".getBytes(StandardCharsets.UTF_8));
     private final long expirationMs = 3600000;
 
     @BeforeEach
@@ -40,5 +45,29 @@ class JwtTokenProviderTest {
     @DisplayName("Should reject malformed JWT token")
     void shouldRejectInvalidToken() {
         assertThat(tokenProvider.validateToken("invalid.token.string")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Should reject blank JWT secret in non-local profiles")
+    void shouldRejectBlankSecretOutsideLocalProfile() {
+        MockEnvironment prodEnv = new MockEnvironment();
+        prodEnv.setActiveProfiles("prod");
+        assertThatThrownBy(() -> new JwtTokenProvider("", expirationMs, prodEnv))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("TRACENET_JWT_SECRET");
+    }
+
+    @Test
+    @DisplayName("Should generate ephemeral key when secret is blank in local profile")
+    void shouldAllowEphemeralKeyInLocalProfile() {
+        MockEnvironment localEnv = new MockEnvironment();
+        localEnv.setActiveProfiles("local");
+        JwtTokenProvider localProvider = new JwtTokenProvider("", expirationMs, localEnv);
+
+        User user = new User("local_user", "local@tracenet.ai", "hash", "Local User", Role.ROLE_INVESTIGATOR);
+        user.setId(UUID.randomUUID());
+        String token = localProvider.generateToken(UserPrincipal.create(user));
+
+        assertThat(localProvider.validateToken(token)).isTrue();
     }
 }

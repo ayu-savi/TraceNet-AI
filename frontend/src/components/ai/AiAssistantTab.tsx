@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createConversation,
@@ -64,16 +64,12 @@ export const AiAssistantTab: React.FC<AiAssistantTabProps> = ({ investigationId 
     queryFn: () => listConversations(investigationId),
   });
 
-  useEffect(() => {
-    if (!activeConvId && conversations.length > 0) {
-      setActiveConvId(conversations[0].id);
-    }
-  }, [activeConvId, conversations]);
+  const selectedConvId = activeConvId ?? conversations[0]?.id ?? null;
 
   const { data: messages = [], isLoading: msgsLoading } = useQuery({
-    queryKey: ['ai-messages', investigationId, activeConvId],
-    queryFn: () => listMessages(investigationId, activeConvId as string),
-    enabled: Boolean(activeConvId),
+    queryKey: ['ai-messages', investigationId, selectedConvId],
+    queryFn: () => listMessages(investigationId, selectedConvId as string),
+    enabled: Boolean(selectedConvId),
   });
 
   const { data: inspectedEvent, isLoading: eventLoading } = useQuery({
@@ -96,9 +92,9 @@ export const AiAssistantTab: React.FC<AiAssistantTabProps> = ({ investigationId 
   const sendMutation = useMutation({
     mutationFn: ({ conversationId, content }: { conversationId: string; content: string }) =>
       sendMessage(investigationId, conversationId, { content }),
-    onSuccess: () => {
+    onSuccess: (_result, variables) => {
       setDraft('');
-      queryClient.invalidateQueries({ queryKey: ['ai-messages', investigationId, activeConvId] });
+      queryClient.invalidateQueries({ queryKey: ['ai-messages', investigationId, variables.conversationId] });
       queryClient.invalidateQueries({ queryKey: ['ai-conversations', investigationId] });
     },
   });
@@ -108,12 +104,12 @@ export const AiAssistantTab: React.FC<AiAssistantTabProps> = ({ investigationId 
     const content = draft.trim();
     if (!content || sendMutation.isPending) return;
 
-    if (!activeConvId) {
+    if (!selectedConvId) {
       const created = await createConvMutation.mutateAsync();
       sendMutation.mutate({ conversationId: created.id, content });
       return;
     }
-    sendMutation.mutate({ conversationId: activeConvId, content });
+    sendMutation.mutate({ conversationId: selectedConvId, content });
   };
 
   return (
@@ -135,7 +131,7 @@ export const AiAssistantTab: React.FC<AiAssistantTabProps> = ({ investigationId 
             <div className="py-6 text-center text-xs font-mono text-slate-400">Loading…</div>
           ) : conversations.length > 0 ? (
             conversations.map((conv) => {
-              const active = conv.id === activeConvId;
+              const active = conv.id === selectedConvId;
               return (
                 <button
                   key={conv.id}

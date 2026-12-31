@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { apiClient } from '../api/client';
+import { apiClient, extractApiErrorMessage } from '../api/client';
 import { useAuthStore } from '../stores/authStore';
 import { ApiResponse, AuthResponseData } from '../types/auth';
 import { ShieldAlert, Lock, User as UserIcon, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -30,10 +30,12 @@ export const LoginPage: React.FC = () => {
       } else {
         setError(response.data.error?.message || 'Authentication rejected by security provider');
       }
-    } catch (err: any) {
+    } catch (err) {
       setError(
-        err.response?.data?.error?.message ||
+        extractApiErrorMessage(
+          err,
           'Failed to connect to authentication server. Verify backend is running on :8080'
+        )
       );
     } finally {
       setLoading(false);

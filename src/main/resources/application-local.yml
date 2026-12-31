@@ -12,6 +12,11 @@ spring:
   flyway:
     enabled: false
 
+tracenet:
+  security:
+    jwt:
+      secret: ${TRACENET_JWT_SECRET:}
+
 logging:
   level:
     com.tracenet: INFO

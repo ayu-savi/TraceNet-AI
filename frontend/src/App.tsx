@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
 import { useAuthStore } from './stores/authStore';
+import { apiClient } from './api/client';
+import { User } from './types/auth';
 import { AppShell } from './components/layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -8,6 +10,49 @@ import { DashboardPage } from './pages/DashboardPage';
 import { InvestigationsPage } from './pages/InvestigationsPage';
 import { InvestigationWorkspacePage } from './pages/InvestigationWorkspacePage';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+
+const SessionBootstrap: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const token = useAuthStore((state) => state.token);
+  const isBootstrapping = useAuthStore((state) => state.isBootstrapping);
+  const setUser = useAuthStore((state) => state.setUser);
+  const setBootstrapping = useAuthStore((state) => state.setBootstrapping);
+  const logout = useAuthStore((state) => state.logout);
+
+  useEffect(() => {
+    if (!token) {
+      setBootstrapping(false);
+      return;
+    }
+
+    let cancelled = false;
+    apiClient
+      .get('/auth/me')
+      .then((res) => {
+        if (!cancelled && res.data?.data) {
+          setUser(res.data.data as User);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          logout();
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, setUser, setBootstrapping, logout]);
+
+  if (isBootstrapping) {
+    return (
+      <div className="min-h-screen bg-obsidian-950 flex items-center justify-center font-mono text-xs text-slate-400">
+        Verifying forensic session...
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+};
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
@@ -17,6 +62,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
+      <SessionBootstrap>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -149,6 +195,7 @@ export const App: React.FC = () => {
           }
         />
       </Routes>
+      </SessionBootstrap>
     </BrowserRouter>
   );
 };

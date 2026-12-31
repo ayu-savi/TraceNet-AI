@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { apiClient } from '../api/client';
+import { apiClient, extractApiErrorMessage } from '../api/client';
 import { useAuthStore } from '../stores/authStore';
 import { ApiResponse, AuthResponseData } from '../types/auth';
 import { ShieldAlert, ArrowRight, AlertCircle } from 'lucide-react';
@@ -34,8 +34,8 @@ export const RegisterPage: React.FC = () => {
       } else {
         setError(response.data.error?.message || 'Registration rejected');
       }
-    } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Registration failed');
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'Registration failed'));
     } finally {
       setLoading(false);
     }

@@ -115,6 +115,9 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public UserDto getCurrentUser(UserPrincipal principal) {
+        if (principal == null) {
+            throw new org.springframework.security.authentication.BadCredentialsException("Authentication required");
+        }
         User user = userRepository.findById(principal.getId())
                 .orElseThrow(() -> new IllegalArgumentException("User not found with id: " + principal.getId()));
         return UserDto.fromEntity(user);
