@@ -35,6 +35,20 @@ public class AiMessage {
     @Column(name = "model_identifier", length = 100)
     private String modelIdentifier;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "structured_response", nullable = false)
+    private String structuredResponse = "{}";
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "epistemic_classification", length = 32)
+    private EpistemicClassification epistemicClassification;
+
+    @Column(name = "context_snapshot_at")
+    private Instant contextSnapshotAt;
+
+    @Column(name = "context_fingerprint", length = 64)
+    private String contextFingerprint;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -82,4 +96,20 @@ public class AiMessage {
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public String getStructuredResponse() { return structuredResponse; }
+    public void setStructuredResponse(String structuredResponse) {
+        this.structuredResponse = structuredResponse != null ? structuredResponse : "{}";
+    }
+
+    public EpistemicClassification getEpistemicClassification() { return epistemicClassification; }
+    public void setEpistemicClassification(EpistemicClassification epistemicClassification) {
+        this.epistemicClassification = epistemicClassification;
+    }
+
+    public Instant getContextSnapshotAt() { return contextSnapshotAt; }
+    public void setContextSnapshotAt(Instant contextSnapshotAt) { this.contextSnapshotAt = contextSnapshotAt; }
+
+    public String getContextFingerprint() { return contextFingerprint; }
+    public void setContextFingerprint(String contextFingerprint) { this.contextFingerprint = contextFingerprint; }
 }

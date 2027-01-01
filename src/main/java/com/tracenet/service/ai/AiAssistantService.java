@@ -3,6 +3,7 @@ package com.tracenet.service.ai;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tracenet.api.ai.dto.AiConversationResponse;
+import com.tracenet.api.ai.dto.AiIntelligenceDtos.StructuredAiResponseDto;
 import com.tracenet.api.ai.dto.AiMessageResponse;
 import com.tracenet.api.common.ResourceNotFoundException;
 import com.tracenet.domain.ai.AiConversation;
@@ -13,6 +14,7 @@ import com.tracenet.domain.ai.AiMessageRole;
 import com.tracenet.domain.audit.AuditLog;
 import com.tracenet.domain.audit.AuditLogRepository;
 import com.tracenet.domain.investigation.InvestigationRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -36,6 +38,10 @@ public class AiAssistantService {
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
 
+    private InvestigationContextEngine contextEngine;
+    private StructuredResponseParser structuredResponseParser;
+    private AiInvestigationIntelligenceService intelligenceService;
+
     public AiAssistantService(
             InvestigationRepository investigationRepository,
             AiConversationRepository conversationRepository,
@@ -56,6 +62,17 @@ public class AiAssistantService {
         this.auditLogRepository = auditLogRepository;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
+    }
+
+    @Autowired(required = false)
+    public void setIntelligenceComponents(
+            InvestigationContextEngine contextEngine,
+            StructuredResponseParser structuredResponseParser,
+            AiInvestigationIntelligenceService intelligenceService
+    ) {
+        this.contextEngine = contextEngine;
+        this.structuredResponseParser = structuredResponseParser;
+        this.intelligenceService = intelligenceService;
     }
 
     @Transactional(readOnly = true)
@@ -83,8 +100,9 @@ public class AiAssistantService {
     public List<AiMessageResponse> listMessages(UUID investigationId, UUID conversationId) {
         conversationRepository.findByIdAndInvestigationId(conversationId, investigationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation not found: " + conversationId));
+        String currentFp = contextEngine != null ? contextEngine.computeCurrentFingerprint(investigationId) : null;
         return messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId).stream()
-                .map(this::toMessageResponse)
+                .map(m -> toMessageResponse(m, currentFp))
                 .toList();
     }
 
@@ -106,31 +124,106 @@ public class AiAssistantService {
             return conv;
         });
 
-        InvestigationContextRetriever.InvestigationContext context = contextRetriever.retrieve(investigationId);
-        LlmClient.LlmResponse llmResponse = llmClient.generate(userContent, context);
-        CitationValidator.ValidationResult validated = citationValidator.validateAndStrip(
-                investigationId, llmResponse.content()
-        );
+        String sanitizedText;
+        String citationsJson;
+        String structuredJson = "{}";
+        com.tracenet.domain.ai.EpistemicClassification epistemic = null;
+        Instant snapshotAt = Instant.now();
+        String fingerprint = null;
+        int stripped;
+        String modelId;
+        int verifiedCount;
 
-        String citationsJson = toJson(validated.verifiedCitations());
+        if (contextEngine != null && structuredResponseParser != null && intelligenceService != null) {
+            InvestigationContextEngine.AssembledContext assembled =
+                    contextEngine.assemble(investigationId, userContent, conversationId);
+            snapshotAt = assembled.freshness().contextSnapshotAt();
+            fingerprint = assembled.freshness().contextFingerprint();
+
+            LlmClient.LlmResponse llmResponse = llmClient.generate(userContent, assembled);
+            modelId = llmResponse.modelIdentifier();
+
+            StructuredResponseParser.ParsedStructuredResult parsed =
+                    structuredResponseParser.parseOrFallback(
+                            investigationId,
+                            llmResponse.content(),
+                            assembled.intent(),
+                            assembled.freshness()
+                    );
+
+            StructuredAiResponseDto enrichedDto = new StructuredAiResponseDto(
+                    parsed.structuredResponse().intent(),
+                    parsed.structuredResponse().dominantClassification(),
+                    parsed.structuredResponse().mainAnswer(),
+                    parsed.structuredResponse().conciseExplanation(),
+                    parsed.structuredResponse().keyFindings(),
+                    parsed.structuredResponse().evidenceReferences(),
+                    parsed.structuredResponse().externalIntelligenceReferences(),
+                    parsed.structuredResponse().analyticalInferences(),
+                    parsed.structuredResponse().unverifiedHypotheses(),
+                    parsed.structuredResponse().uncertaintiesAndLimitations(),
+                    intelligenceService.buildRecommendations(assembled),
+                    intelligenceService.buildMitreReferences(assembled),
+                    parsed.structuredResponse().confidenceExplanation(),
+                    assembled.freshness(),
+                    parsed.fallbackUsed()
+            );
+
+            sanitizedText = parsed.sanitizedAnswerText();
+            citationsJson = toJson(parsed.verifiedCitations());
+            structuredJson = toJson(enrichedDto);
+            epistemic = enrichedDto.dominantClassification();
+            stripped = parsed.unverifiedStripped();
+            verifiedCount = parsed.verifiedCitations().size();
+        } else {
+            InvestigationContextRetriever.InvestigationContext context = contextRetriever.retrieve(investigationId);
+            LlmClient.LlmResponse llmResponse = llmClient.generate(userContent, context);
+            CitationValidator.ValidationResult validated = citationValidator.validateAndStrip(
+                    investigationId, llmResponse.content()
+            );
+            sanitizedText = validated.sanitizedContent();
+            citationsJson = toJson(validated.verifiedCitations());
+            stripped = validated.unverifiedStripped();
+            modelId = llmResponse.modelIdentifier();
+            verifiedCount = validated.verifiedCitations().size();
+        }
+
+        final String finalText = sanitizedText;
+        final String finalCitations = citationsJson;
+        final String finalStructured = structuredJson;
+        final com.tracenet.domain.ai.EpistemicClassification finalEpistemic = epistemic;
+        final Instant finalSnapshot = snapshotAt;
+        final String finalFp = fingerprint;
+        final int finalStripped = stripped;
+        final String finalModel = modelId;
+        final int finalVerifiedCount = verifiedCount;
 
         return transactionTemplate.execute(status -> {
-            AiMessage assistantMsg = messageRepository.save(new AiMessage(
+            AiMessage msg = new AiMessage(
                     conversation.getId(),
                     AiMessageRole.ASSISTANT,
-                    validated.sanitizedContent(),
-                    citationsJson,
-                    validated.unverifiedStripped(),
-                    llmResponse.modelIdentifier()
-            ));
+                    finalText,
+                    finalCitations,
+                    finalStripped,
+                    finalModel
+            );
+            msg.setStructuredResponse(finalStructured);
+            msg.setEpistemicClassification(finalEpistemic);
+            msg.setContextSnapshotAt(finalSnapshot);
+            msg.setContextFingerprint(finalFp);
+            AiMessage assistantMsg = messageRepository.save(msg);
+
             conversation.setUpdatedAt(Instant.now());
             conversationRepository.save(conversation);
 
             Map<String, Object> auditDetails = new LinkedHashMap<>();
             auditDetails.put("conversationId", conversationId.toString());
-            auditDetails.put("verifiedCitations", validated.verifiedCitations().size());
-            auditDetails.put("unverifiedStripped", validated.unverifiedStripped());
-            auditDetails.put("model", llmResponse.modelIdentifier());
+            auditDetails.put("verifiedCitations", finalVerifiedCount);
+            auditDetails.put("unverifiedStripped", finalStripped);
+            auditDetails.put("model", finalModel);
+            if (finalFp != null) {
+                auditDetails.put("contextFingerprint", finalFp);
+            }
             auditLogRepository.save(new AuditLog(
                     actorUserId,
                     investigationId,
@@ -142,7 +235,7 @@ public class AiAssistantService {
                     toJson(auditDetails)
             ));
 
-            return toMessageResponse(assistantMsg);
+            return toMessageResponse(assistantMsg, finalFp);
         });
     }
 
@@ -152,7 +245,11 @@ public class AiAssistantService {
         );
     }
 
-    private AiMessageResponse toMessageResponse(AiMessage m) {
+    private AiMessageResponse toMessageResponse(AiMessage m, String currentFingerprint) {
+        boolean stale = m.getRole() == AiMessageRole.ASSISTANT
+                && currentFingerprint != null
+                && m.getContextFingerprint() != null
+                && !currentFingerprint.equals(m.getContextFingerprint());
         return new AiMessageResponse(
                 m.getId(),
                 m.getConversationId(),
@@ -161,7 +258,11 @@ public class AiAssistantService {
                 m.getCitations(),
                 m.getUnverifiedCitationsStripped(),
                 m.getModelIdentifier(),
-                m.getCreatedAt()
+                m.getCreatedAt(),
+                m.getStructuredResponse(),
+                m.getEpistemicClassification(),
+                m.getContextSnapshotAt(),
+                stale
         );
     }
 
