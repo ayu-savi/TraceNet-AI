@@ -10,9 +10,11 @@ import com.tracenet.service.parser.ParseStats;
 import com.tracenet.service.parser.ParsedEventRecord;
 import com.tracenet.service.parser.ParserRegistry;
 import com.tracenet.service.storage.CasStorageService;
+import com.tracenet.service.threatintel.ThreatIntelEnrichmentService;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -43,6 +45,12 @@ public class EvidenceIngestionWorker {
     private final ParserRegistry parserRegistry;
     private final String workerId;
     private final ExecutorService executor;
+    private volatile ThreatIntelEnrichmentService threatIntelEnrichmentService;
+
+    @Autowired(required = false)
+    public void setThreatIntelEnrichmentService(ThreatIntelEnrichmentService threatIntelEnrichmentService) {
+        this.threatIntelEnrichmentService = threatIntelEnrichmentService;
+    }
 
     public EvidenceIngestionWorker(
             ProcessingJobService processingJobService,
@@ -153,6 +161,12 @@ public class EvidenceIngestionWorker {
             processingJobService.completeJob(job.getId(), ownerWorkerId, recordsProcessed.get(), totalFailed);
             log.info("Processed evidence {} in single pass ({} parsed, {} skipped/malformed, {} header lines)",
                     evidence.getId(), recordsProcessed.get(), totalFailed, stats.headerLinesSkipped());
+
+            ThreatIntelEnrichmentService intel = this.threatIntelEnrichmentService;
+            if (intel != null && recordsProcessed.get() > 0) {
+                UUID invId = evidence.getInvestigationId();
+                executor.submit(() -> intel.triggerAutoEnrichmentIfEnabled(invId));
+            }
         } catch (Exception ex) {
             log.error("Evidence ingestion failed for job {} / evidence {}", job.getId(), evidence.getId(), ex);
             ProcessingJob updatedJob = processingJobService.failJob(job.getId(), ex.getMessage());

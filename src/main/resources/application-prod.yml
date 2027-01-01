@@ -49,6 +49,23 @@ tracenet:
     gemini:
       api-key: ${GEMINI_API_KEY:}
       model: ${GEMINI_MODEL:gemini-2.0-flash}
+  threat-intel:
+    enabled: ${TRACENET_THREAT_INTEL_ENABLED:true}
+    auto-enrich-on-ingestion: ${TRACENET_THREAT_INTEL_AUTO_ENRICH:false}
+    cache-ttl-minutes: ${TRACENET_THREAT_INTEL_CACHE_TTL_MINUTES:1440}
+    max-indicators-per-run: ${TRACENET_THREAT_INTEL_MAX_PER_RUN:50}
+    abuseipdb:
+      enabled: ${ABUSEIPDB_ENABLED:true}
+      api-key: ${ABUSEIPDB_API_KEY:}
+    alienvault-otx:
+      enabled: ${ALIENVAULT_OTX_ENABLED:true}
+      api-key: ${ALIENVAULT_OTX_API_KEY:}
+    urlhaus:
+      enabled: ${URLHAUS_ENABLED:true}
+      api-key: ${URLHAUS_AUTH_KEY:}
+    virustotal:
+      enabled: ${VIRUSTOTAL_ENABLED:true}
+      api-key: ${VIRUSTOTAL_API_KEY:}
 
 logging:
   level:
