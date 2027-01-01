@@ -1,14 +1,19 @@
 package com.tracenet.service.graph;
 
 import com.tracenet.api.common.ResourceNotFoundException;
+import com.tracenet.api.event.dto.ForensicEventResponse;
 import com.tracenet.api.graph.dto.GraphEdgeDto;
 import com.tracenet.api.graph.dto.GraphNodeDto;
 import com.tracenet.api.graph.dto.GraphResponse;
 import com.tracenet.domain.entity.EntityType;
 import com.tracenet.domain.entity.ForensicEntity;
 import com.tracenet.domain.entity.ForensicEntityRepository;
+import com.tracenet.domain.event.ForensicEvent;
+import com.tracenet.domain.event.ForensicEventRepository;
 import com.tracenet.domain.relationship.EntityRelationship;
 import com.tracenet.domain.relationship.EntityRelationshipRepository;
+import com.tracenet.domain.relationship.RelationshipEvidence;
+import com.tracenet.domain.relationship.RelationshipEvidenceRepository;
 import com.tracenet.domain.relationship.RelationshipType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,13 +29,19 @@ public class GraphBuilderService {
 
     private final ForensicEntityRepository entityRepository;
     private final EntityRelationshipRepository relationshipRepository;
+    private final RelationshipEvidenceRepository relationshipEvidenceRepository;
+    private final ForensicEventRepository eventRepository;
 
     public GraphBuilderService(
             ForensicEntityRepository entityRepository,
-            EntityRelationshipRepository relationshipRepository
+            EntityRelationshipRepository relationshipRepository,
+            RelationshipEvidenceRepository relationshipEvidenceRepository,
+            ForensicEventRepository eventRepository
     ) {
         this.entityRepository = entityRepository;
         this.relationshipRepository = relationshipRepository;
+        this.relationshipEvidenceRepository = relationshipEvidenceRepository;
+        this.eventRepository = eventRepository;
     }
 
     @Transactional(readOnly = true)
@@ -40,6 +51,18 @@ public class GraphBuilderService {
             Set<RelationshipType> relationshipTypes,
             BigDecimal minConfidence,
             Set<String> ruleCodes
+    ) {
+        return buildGraph(investigationId, entityTypes, relationshipTypes, minConfidence, ruleCodes, null);
+    }
+
+    @Transactional(readOnly = true)
+    public GraphResponse buildGraph(
+            UUID investigationId,
+            Set<EntityType> entityTypes,
+            Set<RelationshipType> relationshipTypes,
+            BigDecimal minConfidence,
+            Set<String> ruleCodes,
+            Integer minWeight
     ) {
         List<ForensicEntity> allEntities = entityRepository
                 .findByInvestigationIdOrderByRiskScoreDescOccurrenceCountDesc(investigationId);
@@ -53,6 +76,11 @@ public class GraphBuilderService {
                         .map(s -> s.trim().toUpperCase(Locale.ROOT))
                         .collect(Collectors.toSet());
 
+        boolean hasEdgeFilter = (relationshipTypes != null && !relationshipTypes.isEmpty())
+                || minConfidence != null
+                || !normalizedRules.isEmpty()
+                || (minWeight != null && minWeight > 0);
+
         // Filter entities by entityTypes if provided
         List<ForensicEntity> filteredEntities = entityTypes == null || entityTypes.isEmpty()
                 ? allEntities
@@ -62,7 +90,7 @@ public class GraphBuilderService {
                 .map(ForensicEntity::getId)
                 .collect(Collectors.toSet());
 
-        // Filter edges by type, confidence, ruleCode, and endpoint visibility
+        // Filter edges by type, confidence, weight, ruleCode, and endpoint visibility
         List<EntityRelationship> filteredEdges = allRelationships.stream()
                 .filter(r -> allowedEntityIds.contains(r.getSourceEntityId())
                         && allowedEntityIds.contains(r.getTargetEntityId()))
@@ -70,9 +98,22 @@ public class GraphBuilderService {
                         || relationshipTypes.contains(r.getRelationshipType()))
                 .filter(r -> minConfidence == null
                         || (r.getConfidenceScore() != null && r.getConfidenceScore().compareTo(minConfidence) >= 0))
+                .filter(r -> minWeight == null || minWeight <= 0 || r.getWeight() >= minWeight)
                 .filter(r -> normalizedRules.isEmpty()
                         || (r.getRuleCode() != null && normalizedRules.contains(r.getRuleCode().toUpperCase(Locale.ROOT))))
                 .toList();
+
+        // When edge filters are active, hide disconnected nodes so pruning & layout focus on matching subgraphs
+        if (hasEdgeFilter) {
+            Set<UUID> connectedIds = new HashSet<>();
+            for (EntityRelationship edge : filteredEdges) {
+                connectedIds.add(edge.getSourceEntityId());
+                connectedIds.add(edge.getTargetEntityId());
+            }
+            filteredEntities = filteredEntities.stream()
+                    .filter(e -> connectedIds.contains(e.getId()))
+                    .toList();
+        }
 
         // Compute degree centrality over the filtered subgraph
         Map<UUID, Integer> degreeMap = computeDegrees(filteredEdges);
@@ -114,6 +155,7 @@ public class GraphBuilderService {
         if (entityTypes != null && !entityTypes.isEmpty()) appliedFilters.put("entityTypes", entityTypes);
         if (relationshipTypes != null && !relationshipTypes.isEmpty()) appliedFilters.put("relationshipTypes", relationshipTypes);
         if (minConfidence != null) appliedFilters.put("minConfidence", minConfidence);
+        if (minWeight != null && minWeight > 0) appliedFilters.put("minWeight", minWeight);
         if (!normalizedRules.isEmpty()) appliedFilters.put("ruleCodes", normalizedRules);
 
         return new GraphResponse(nodes, edges, totalNodes, totalEdges, pruned, appliedFilters);
@@ -125,9 +167,7 @@ public class GraphBuilderService {
                 .orElseThrow(() -> new ResourceNotFoundException("Entity not found in investigation: " + entityId));
 
         List<EntityRelationship> incidentEdges = relationshipRepository
-                .findBySourceEntityIdOrTargetEntityId(entityId, entityId).stream()
-                .filter(r -> investigationId.equals(r.getInvestigationId()))
-                .toList();
+                .findByInvestigationIdAndEntityId(investigationId, entityId);
 
         Set<UUID> nodeIds = new LinkedHashSet<>();
         nodeIds.add(center.getId());
@@ -154,6 +194,35 @@ public class GraphBuilderService {
                 false,
                 Map.of("expandedEntityId", entityId.toString())
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<ForensicEventResponse> getEdgeEvidence(UUID investigationId, UUID relationshipId) {
+        relationshipRepository.findByIdAndInvestigationId(relationshipId, investigationId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Relationship not found in investigation: " + relationshipId));
+
+        List<RelationshipEvidence> links = relationshipEvidenceRepository.findByRelationshipId(relationshipId);
+        if (links.isEmpty()) {
+            return List.of();
+        }
+
+        Set<UUID> eventIds = links.stream()
+                .map(RelationshipEvidence::getEventId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        if (eventIds.isEmpty()) {
+            return List.of();
+        }
+
+        return eventRepository.findAllById(eventIds).stream()
+                .filter(ev -> investigationId.equals(ev.getInvestigationId()))
+                .sorted(Comparator.comparing(ForensicEvent::getTimestampUtc, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparingLong(ForensicEvent::getRawRecordNumber)
+                        .thenComparing(ForensicEvent::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(this::toEventResponse)
+                .toList();
     }
 
     private Map<UUID, Integer> computeDegrees(List<EntityRelationship> edges) {
@@ -192,6 +261,29 @@ public class GraphBuilderService {
                 r.getExplanation(),
                 r.getFirstSeenUtc(),
                 r.getLastSeenUtc()
+        );
+    }
+
+    private ForensicEventResponse toEventResponse(ForensicEvent ev) {
+        return new ForensicEventResponse(
+                ev.getId(),
+                ev.getEvidenceId(),
+                ev.getTimestampUtc(),
+                ev.getEventType(),
+                ev.getCategory(),
+                ev.getSeverity(),
+                ev.getOutcome(),
+                ev.getSourceIp(),
+                ev.getDestinationIp(),
+                ev.getUsername(),
+                ev.getHostname(),
+                ev.getDomain(),
+                ev.getAction(),
+                ev.getParserName(),
+                ev.getRawRecordNumber(),
+                ev.getEventFingerprint(),
+                ev.getRawPayload(),
+                ev.getParsedAttributes()
         );
     }
 }

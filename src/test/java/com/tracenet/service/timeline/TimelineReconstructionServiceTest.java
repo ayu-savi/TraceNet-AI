@@ -18,12 +18,15 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import org.mockito.ArgumentCaptor;
 
 @ExtendWith(MockitoExtension.class)
 class TimelineReconstructionServiceTest {
@@ -70,6 +73,51 @@ class TimelineReconstructionServiceTest {
         List<TimelineMilestoneDto> milestones = response.milestones();
         assertThat(milestones).anyMatch(m -> m.title().contains("Login After Failure"));
         assertThat(milestones).anyMatch(m -> m.title().contains("CRITICAL: C2_BEACON"));
+
+        ArgumentCaptor<Sort> sortCaptor = ArgumentCaptor.forClass(Sort.class);
+        verify(eventRepository).findAll(any(Specification.class), sortCaptor.capture());
+        List<String> sortProps = sortCaptor.getValue().stream().map(Sort.Order::getProperty).toList();
+        assertThat(sortProps).containsExactly("timestampUtc", "rawRecordNumber", "id");
+    }
+
+    @Test
+    @DisplayName("Should prioritize CRITICAL milestones over earlier HIGH noise while keeping chronological order")
+    void shouldPrioritizeCriticalMilestonesOverHighNoise() {
+        Instant base = Instant.parse("2026-12-30T10:00:00Z");
+        List<ForensicEvent> events = new ArrayList<>();
+        for (int i = 0; i < 25; i++) {
+            events.add(makeEvent(base.plusSeconds(i * 10L), EventCategory.NETWORK,
+                    EventSeverity.HIGH, EventOutcome.FAILURE, "HIGH_SCAN_" + i, "alice"));
+        }
+        ForensicEvent criticalLate = makeEvent(base.plusSeconds(500), EventCategory.ENDPOINT,
+                EventSeverity.CRITICAL, EventOutcome.SUCCESS, "RANSOMWARE_EXEC", "root");
+        events.add(criticalLate);
+
+        List<TimelineMilestoneDto> milestones = service.extractMilestones(events);
+        assertThat(milestones).hasSize(20);
+        assertThat(milestones).anyMatch(m -> m.eventId().equals(criticalLate.getId()));
+        // Must remain sorted chronologically ascending
+        assertThat(milestones.get(milestones.size() - 1).timestampUtc())
+                .isEqualTo(criticalLate.getTimestampUtc());
+    }
+
+    @Test
+    @DisplayName("Should paginate timeline events cleanly while keeping full totalEvents count")
+    @SuppressWarnings("unchecked")
+    void shouldPaginateTimelineEvents() {
+        Instant base = Instant.parse("2026-12-30T10:00:00Z");
+        List<ForensicEvent> events = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            events.add(makeEvent(base.plusSeconds(i * 5L), EventCategory.NETWORK,
+                    EventSeverity.LOW, EventOutcome.SUCCESS, "FLOW_" + i, "alice"));
+        }
+        when(eventRepository.findAll(any(Specification.class), any(Sort.class))).thenReturn(events);
+
+        TimelineResponse page1 = service.buildTimeline(invId, null, null, null, null, null, 1, 2);
+        assertThat(page1.totalEvents()).isEqualTo(5L);
+        assertThat(page1.page()).isEqualTo(1);
+        assertThat(page1.size()).isEqualTo(2);
+        assertThat(page1.events()).extracting(e -> e.eventType()).containsExactly("FLOW_2", "FLOW_3");
     }
 
     private ForensicEvent makeEvent(

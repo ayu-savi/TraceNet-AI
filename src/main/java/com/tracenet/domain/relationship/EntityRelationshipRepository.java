@@ -2,6 +2,8 @@ package com.tracenet.domain.relationship;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -14,11 +16,20 @@ public interface EntityRelationshipRepository
 
     List<EntityRelationship> findByInvestigationIdOrderByWeightDesc(UUID investigationId);
 
+    Optional<EntityRelationship> findByIdAndInvestigationId(UUID id, UUID investigationId);
+
     Optional<EntityRelationship> findByInvestigationIdAndSourceEntityIdAndTargetEntityIdAndRelationshipType(
             UUID investigationId,
             UUID sourceEntityId,
             UUID targetEntityId,
             RelationshipType relationshipType
+    );
+
+    @Query("SELECT r FROM EntityRelationship r WHERE r.investigationId = :investigationId "
+            + "AND (r.sourceEntityId = :entityId OR r.targetEntityId = :entityId)")
+    List<EntityRelationship> findByInvestigationIdAndEntityId(
+            @Param("investigationId") UUID investigationId,
+            @Param("entityId") UUID entityId
     );
 
     List<EntityRelationship> findBySourceEntityIdOrTargetEntityId(UUID sourceEntityId, UUID targetEntityId);

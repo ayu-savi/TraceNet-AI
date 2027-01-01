@@ -75,7 +75,13 @@ public class TimelineReconstructionService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        List<ForensicEvent> allEvents = eventRepository.findAll(spec, Sort.by(Sort.Direction.ASC, "timestampUtc"));
+        // Deterministic ordering: timestampUtc ASC, rawRecordNumber ASC, id ASC
+        Sort deterministicSort = Sort.by(
+                Sort.Order.asc("timestampUtc"),
+                Sort.Order.asc("rawRecordNumber"),
+                Sort.Order.asc("id")
+        );
+        List<ForensicEvent> allEvents = eventRepository.findAll(spec, deterministicSort);
         long totalEvents = allEvents.size();
 
         int fromIndex = Math.min(safePage * safeSize, allEvents.size());
@@ -94,15 +100,21 @@ public class TimelineReconstructionService {
         if (sortedEvents == null || sortedEvents.isEmpty()) {
             return List.of();
         }
-        Instant minTs = sortedEvents.get(0).getTimestampUtc();
-        Instant maxTs = sortedEvents.get(sortedEvents.size() - 1).getTimestampUtc();
+        List<ForensicEvent> timestamped = sortedEvents.stream()
+                .filter(e -> e.getTimestampUtc() != null)
+                .toList();
+        if (timestamped.isEmpty()) {
+            return List.of();
+        }
+        Instant minTs = timestamped.get(0).getTimestampUtc();
+        Instant maxTs = timestamped.get(timestamped.size() - 1).getTimestampUtc();
         long spanSeconds = Math.max(1L, Duration.between(minTs, maxTs).getSeconds());
         long bucketSeconds = chooseBucketSeconds(spanSeconds);
 
         Map<Long, long[]> counts = new LinkedHashMap<>();
         long originEpoch = (minTs.getEpochSecond() / bucketSeconds) * bucketSeconds;
 
-        for (ForensicEvent ev : sortedEvents) {
+        for (ForensicEvent ev : timestamped) {
             long idx = Math.max(0L, (ev.getTimestampUtc().getEpochSecond() - originEpoch) / bucketSeconds);
             long[] arr = counts.computeIfAbsent(idx, k -> new long[3]); // [total, critical, high]
             arr[0]++;
@@ -129,8 +141,10 @@ public class TimelineReconstructionService {
             return List.of();
         }
 
+        record ScoredMilestone(int priority, TimelineMilestoneDto dto) {}
+
         Set<String> failedUsers = new HashSet<>();
-        List<TimelineMilestoneDto> milestones = new ArrayList<>();
+        List<ScoredMilestone> candidates = new ArrayList<>();
 
         for (ForensicEvent ev : sortedEvents) {
             if (ev.getCategory() == EventCategory.AUTHENTICATION && ev.getUsername() != null) {
@@ -138,42 +152,56 @@ public class TimelineReconstructionService {
                     failedUsers.add(ev.getUsername().toLowerCase(Locale.ROOT));
                 } else if (ev.getOutcome() == EventOutcome.SUCCESS
                         && failedUsers.remove(ev.getUsername().toLowerCase(Locale.ROOT))) {
-                    milestones.add(new TimelineMilestoneDto(
-                            ev.getId(),
-                            ev.getTimestampUtc(),
-                            "Login After Failure: " + ev.getUsername(),
-                            describeEvent(ev),
-                            ev.getId(),
-                            EventSeverity.HIGH,
-                            ev.getCategory()
+                    int prio = ev.getSeverity() == EventSeverity.CRITICAL ? 3 : 2;
+                    candidates.add(new ScoredMilestone(
+                            prio,
+                            new TimelineMilestoneDto(
+                                    ev.getId(),
+                                    ev.getTimestampUtc(),
+                                    "Login After Failure: " + ev.getUsername(),
+                                    describeEvent(ev),
+                                    ev.getId(),
+                                    ev.getSeverity() == EventSeverity.CRITICAL ? EventSeverity.CRITICAL : EventSeverity.HIGH,
+                                    ev.getCategory()
+                            )
                     ));
                     continue;
                 }
             }
 
-            boolean highOrCritical = ev.getSeverity() == EventSeverity.CRITICAL || ev.getSeverity() == EventSeverity.HIGH;
+            boolean isCritical = ev.getSeverity() == EventSeverity.CRITICAL;
+            boolean isHigh = ev.getSeverity() == EventSeverity.HIGH;
             boolean privEsc = ev.getEventType() != null && ev.getEventType().toUpperCase(Locale.ROOT).contains("PRIVILEGE");
 
-            if (highOrCritical || privEsc) {
+            if (isCritical || isHigh || privEsc) {
+                int prio = isCritical ? 3 : (privEsc ? 2 : 1);
                 String title = privEsc
                         ? "Privilege Escalation"
                         : ev.getSeverity().name() + ": " + ev.getEventType();
-                milestones.add(new TimelineMilestoneDto(
-                        ev.getId(),
-                        ev.getTimestampUtc(),
-                        title,
-                        describeEvent(ev),
-                        ev.getId(),
-                        ev.getSeverity(),
-                        ev.getCategory()
+                candidates.add(new ScoredMilestone(
+                        prio,
+                        new TimelineMilestoneDto(
+                                ev.getId(),
+                                ev.getTimestampUtc(),
+                                title,
+                                describeEvent(ev),
+                                ev.getId(),
+                                ev.getSeverity(),
+                                ev.getCategory()
+                        )
                 ));
             }
-
-            if (milestones.size() >= MAX_MILESTONES) {
-                break;
-            }
         }
-        return milestones;
+
+        // Prioritize CRITICAL / Login-After-Failure / Privilege-Escalation over earlier HIGH noise,
+        // then restore chronological UTC order for display.
+        return candidates.stream()
+                .sorted(Comparator.comparingInt(ScoredMilestone::priority).reversed()
+                        .thenComparing(m -> m.dto().timestampUtc(), Comparator.nullsLast(Comparator.naturalOrder())))
+                .limit(MAX_MILESTONES)
+                .map(ScoredMilestone::dto)
+                .sorted(Comparator.comparing(TimelineMilestoneDto::timestampUtc, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
     }
 
     private long chooseBucketSeconds(long spanSeconds) {
