@@ -132,6 +132,36 @@ class GraphBuilderServiceTest {
     }
 
     @Test
+    @DisplayName("Should benchmark 300-node / 600-edge graph pruning under 500ms")
+    void shouldPrune300Nodes600EdgesQuickly() {
+        List<ForensicEntity> entities = new ArrayList<>(300);
+        for (int i = 0; i < 300; i++) {
+            entities.add(makeEntity(EntityType.IP_ADDRESS, "10.1." + (i / 256) + "." + (i % 256), i % 100, (i % 10) + 1));
+        }
+        List<EntityRelationship> relationships = new ArrayList<>(600);
+        for (int i = 0; i < 600; i++) {
+            ForensicEntity src = entities.get(i % 300);
+            ForensicEntity tgt = entities.get((i * 7 + 13) % 300);
+            if (!src.getId().equals(tgt.getId())) {
+                relationships.add(makeRel(src, tgt, RelationshipType.COMMUNICATED_WITH, "R-NET-001", "0.80", (i % 5) + 1));
+            }
+        }
+        when(entityRepository.findByInvestigationIdOrderByRiskScoreDescOccurrenceCountDesc(invId))
+                .thenReturn(entities);
+        when(relationshipRepository.findByInvestigationIdOrderByWeightDesc(invId))
+                .thenReturn(relationships);
+
+        long startNanos = System.nanoTime();
+        GraphResponse graph = service.buildGraph(invId, null, null, null, null);
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+
+        assertThat(graph.pruned()).isTrue();
+        assertThat(graph.totalNodes()).isEqualTo(300);
+        assertThat(graph.nodes()).hasSize(GraphBuilderService.MAX_NODES);
+        assertThat(elapsedMs).isLessThan(500L);
+    }
+
+    @Test
     @DisplayName("Should expand immediate 1-hop neighbors using SQL-level investigation isolation")
     void shouldExpandNodeOneHop() {
         ForensicEntity center = makeEntity(EntityType.IP_ADDRESS, "203.0.113.5", 70, 5);
