@@ -6,6 +6,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { expandGraphNode, getInvestigationGraph } from '../../api/graph';
 import { GraphEdgeDto, GraphNodeDto, GraphResponse } from '../../types/graph';
 import { EntityType, RelationshipType } from '../../types/entity';
+import { ENTITY_NODE_COLORS, RULE_EDGE_COLORS, VIZ_THEME } from '../../theme/vizTheme';
 import {
   AlertTriangle,
   Expand,
@@ -25,23 +26,6 @@ function ensureExtensions() {
     extensionsRegistered = true;
   }
 }
-
-const NODE_COLORS: Record<EntityType, string> = {
-  IP_ADDRESS: '#06b6d4',
-  DOMAIN: '#f59e0b',
-  USER_ACCOUNT: '#10b981',
-  HOSTNAME: '#a78bfa',
-  EMAIL_ADDRESS: '#38bdf8',
-  FILE_HASH: '#f43f5e',
-  URL: '#fbbf24',
-};
-
-const RULE_EDGE_COLORS: Record<string, string> = {
-  'R-AUTH-001': '#f43f5e',
-  'R-AUTH-002': '#f59e0b',
-  'R-NET-001': '#06b6d4',
-  'R-PIVOT-001': '#a78bfa',
-};
 
 const ENTITY_TYPE_OPTIONS: Array<{ value: '' | EntityType; label: string }> = [
   { value: '', label: 'All Entity Types' },
@@ -91,7 +75,7 @@ function toElements(graph: GraphResponse): ElementDefinition[] {
       id: node.id,
       label: node.displayName.length > 22 ? `${node.displayName.slice(0, 20)}…` : node.displayName,
       entityType: node.entityType,
-      color: NODE_COLORS[node.entityType] || '#64748b',
+      color: ENTITY_NODE_COLORS[node.entityType] || VIZ_THEME.axisText,
       size: Math.min(60, Math.max(26, 24 + node.degree * 4 + Math.round(node.riskScore / 6))),
       isCentral: node.isCentral ? 1 : 0,
       raw: node,
@@ -105,7 +89,7 @@ function toElements(graph: GraphResponse): ElementDefinition[] {
       source: edge.source,
       target: edge.target,
       label: edge.ruleCode || edge.relationshipType,
-      color: (edge.ruleCode && RULE_EDGE_COLORS[edge.ruleCode]) || '#475569',
+      color: (edge.ruleCode && RULE_EDGE_COLORS[edge.ruleCode]) || VIZ_THEME.borderStrong,
       width: Math.min(5, Math.max(1.5, 1 + edge.weight * 0.4)),
       raw: edge,
     },
@@ -214,29 +198,29 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
             'background-color': 'data(color)',
             width: 'data(size)',
             height: 'data(size)',
-            color: '#e2e8f0',
+            color: VIZ_THEME.labelText,
             'font-size': 10,
-            'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace',
+            'font-family': '"JetBrains Mono", ui-monospace, monospace',
             'text-valign': 'bottom',
-            'text-margin-y': 6,
-            'text-outline-color': '#070a13',
-            'text-outline-width': 2,
+            'text-margin-y': 7,
+            'text-outline-color': VIZ_THEME.canvasBg,
+            'text-outline-width': 2.5,
             'border-width': 2,
-            'border-color': '#0f172a',
+            'border-color': VIZ_THEME.surface,
           },
         },
         {
           selector: 'node[isCentral = 1]',
           style: {
             'border-width': 3,
-            'border-color': '#f59e0b',
+            'border-color': VIZ_THEME.pulse,
           },
         },
         {
           selector: 'node:selected',
           style: {
             'border-width': 4,
-            'border-color': '#fbbf24',
+            'border-color': VIZ_THEME.pulseSoft,
           },
         },
         {
@@ -250,10 +234,10 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
             opacity: 0.85,
             label: 'data(label)',
             'font-size': 8,
-            'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace',
-            color: '#94a3b8',
-            'text-background-color': '#070a13',
-            'text-background-opacity': 0.85,
+            'font-family': '"JetBrains Mono", ui-monospace, monospace',
+            color: VIZ_THEME.mutedText,
+            'text-background-color': VIZ_THEME.canvasBg,
+            'text-background-opacity': 0.9,
             'text-background-padding': '2px',
           },
         },
@@ -261,8 +245,8 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
           selector: 'edge:selected',
           style: {
             width: 4,
-            'line-color': '#fbbf24',
-            'target-arrow-color': '#fbbf24',
+            'line-color': VIZ_THEME.pulseSoft,
+            'target-arrow-color': VIZ_THEME.pulseSoft,
           },
         },
       ],
@@ -312,12 +296,12 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
   return (
     <div className="space-y-4">
       {/* Filter & Layout Toolbar */}
-      <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-4 space-y-3">
+      <div className="tn-panel p-4 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <select
             value={entityTypeFilter}
             onChange={(e) => setEntityTypeFilter(e.target.value as '' | EntityType)}
-            className="px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+            className="tn-select w-full"
           >
             {ENTITY_TYPE_OPTIONS.map((opt) => (
               <option key={opt.value || 'all'} value={opt.value}>
@@ -329,7 +313,7 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
           <select
             value={relTypeFilter}
             onChange={(e) => setRelTypeFilter(e.target.value as '' | RelationshipType)}
-            className="px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+            className="tn-select w-full"
           >
             {REL_TYPE_OPTIONS.map((opt) => (
               <option key={opt.value || 'all'} value={opt.value}>
@@ -341,7 +325,7 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
           <select
             value={ruleCodeFilter}
             onChange={(e) => setRuleCodeFilter(e.target.value)}
-            className="px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+            className="tn-select w-full"
           >
             {RULE_OPTIONS.map((rule) => (
               <option key={rule || 'all'} value={rule}>
@@ -350,9 +334,9 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
             ))}
           </select>
 
-          <div className="flex items-center space-x-2 px-3 py-1.5 bg-obsidian-950 border border-obsidian-800 rounded-lg">
-            <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap">
-              Min Conf: {Math.round(minConfidence * 100)}%
+          <div className="flex items-center gap-2.5 px-3 py-2 bg-carbon-925 border border-line-subtle rounded-xl">
+            <span className="text-[11px] font-mono text-ink-400 whitespace-nowrap">
+              Conf ≥ {Math.round(minConfidence * 100)}%
             </span>
             <input
               type="range"
@@ -361,21 +345,21 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
               step={0.05}
               value={minConfidence}
               onChange={(e) => setMinConfidence(parseFloat(e.target.value))}
-              className="w-full accent-gold-500"
+              className="w-full accent-pulse-400"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-obsidian-800">
-          <div className="flex items-center space-x-2 text-xs font-mono">
-            <span className="text-slate-400">Layout:</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-line-subtle">
+          <div className="flex items-center gap-1.5 text-xs font-mono">
+            <span className="text-ink-500 mr-1">Layout:</span>
             <button
               type="button"
               onClick={() => setLayoutName('fcose')}
-              className={`px-2.5 py-1 rounded border transition-colors ${
+              className={`px-3 py-1 rounded-lg border transition-colors ${
                 layoutName === 'fcose'
-                  ? 'bg-gold-500/15 text-gold-400 border-gold-500/40'
-                  : 'bg-obsidian-950 text-slate-400 border-obsidian-800 hover:text-slate-200'
+                  ? 'bg-pulse-400/15 text-pulse-300 border-pulse-400/40'
+                  : 'bg-carbon-925 text-ink-400 border-line-subtle hover:text-ink-100'
               }`}
             >
               fCoSE (Force)
@@ -383,47 +367,27 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
             <button
               type="button"
               onClick={() => setLayoutName('dagre')}
-              className={`px-2.5 py-1 rounded border transition-colors ${
+              className={`px-3 py-1 rounded-lg border transition-colors ${
                 layoutName === 'dagre'
-                  ? 'bg-gold-500/15 text-gold-400 border-gold-500/40'
-                  : 'bg-obsidian-950 text-slate-400 border-obsidian-800 hover:text-slate-200'
+                  ? 'bg-pulse-400/15 text-pulse-300 border-pulse-400/40'
+                  : 'bg-carbon-925 text-ink-400 border-line-subtle hover:text-ink-100'
               }`}
             >
-              Dagre (Hierarchical)
+              Dagre (Hierarchy)
             </button>
           </div>
 
-          <div className="flex items-center space-x-1.5">
-            <button
-              type="button"
-              onClick={() => handleZoom(1.25)}
-              title="Zoom in"
-              className="p-1.5 rounded bg-obsidian-950 border border-obsidian-800 text-slate-300 hover:border-gold-500/40"
-            >
+          <div className="flex items-center gap-1.5">
+            <button type="button" onClick={() => handleZoom(1.25)} title="Zoom in" className="tn-btn-icon">
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => handleZoom(0.8)}
-              title="Zoom out"
-              className="p-1.5 rounded bg-obsidian-950 border border-obsidian-800 text-slate-300 hover:border-gold-500/40"
-            >
+            <button type="button" onClick={() => handleZoom(0.8)} title="Zoom out" className="tn-btn-icon">
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={handleFit}
-              title="Fit to screen"
-              className="p-1.5 rounded bg-obsidian-950 border border-obsidian-800 text-slate-300 hover:border-gold-500/40"
-            >
+            <button type="button" onClick={handleFit} title="Fit to screen" className="tn-btn-icon">
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => refetch()}
-              title="Reload graph"
-              className="p-1.5 rounded bg-obsidian-950 border border-obsidian-800 text-slate-300 hover:border-gold-500/40"
-            >
+            <button type="button" onClick={() => refetch()} title="Reload graph" className="tn-btn-icon">
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -432,7 +396,7 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
 
       {/* Pruning Warning Banner */}
       {graphState?.pruned && (
-        <div className="p-3 rounded-xl bg-gold-500/10 border border-gold-500/40 flex items-center space-x-2 text-xs font-mono text-gold-400">
+        <div className="p-3.5 rounded-xl bg-flare-400/10 border border-flare-400/35 flex items-center gap-2 text-xs font-mono text-flare-300">
           <AlertTriangle className="w-4 h-4 flex-shrink-0" />
           <span>
             Graph pruned to top {graphState.nodes.length} of {graphState.totalNodes} nodes ranked by
@@ -444,20 +408,20 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
 
       {/* Canvas + Inspector */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-        <div className="lg:col-span-3 bg-obsidian-950 border border-obsidian-800 rounded-xl relative overflow-hidden h-[540px]">
+        <div className="lg:col-span-3 bg-carbon-950 border border-line-subtle rounded-2xl relative overflow-hidden h-[560px] shadow-panel">
           {isLoading ? (
-            <div className="h-full flex items-center justify-center font-mono text-xs text-slate-400">
+            <div className="h-full flex items-center justify-center font-mono text-xs text-ink-400">
               Building relationship graph…
             </div>
           ) : isError ? (
-            <div className="h-full flex items-center justify-center font-mono text-xs text-rose-400">
+            <div className="h-full flex items-center justify-center font-mono text-xs text-crimson-300">
               Failed to load relationship graph.
             </div>
           ) : graphState && graphState.nodes.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center font-mono text-xs text-slate-400 space-y-2 p-6 text-center">
-              <Network className="w-8 h-8 text-slate-600" />
+            <div className="h-full flex flex-col items-center justify-center font-mono text-xs text-ink-400 space-y-2 p-6 text-center">
+              <Network className="w-8 h-8 text-ink-600" />
               <div>No entities or relationships found for the current filters.</div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-ink-500">
                 Upload evidence and run an Analysis Pass in the Entities tab first.
               </div>
             </div>
@@ -466,9 +430,9 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
           )}
 
           {/* Legend */}
-          <div className="absolute bottom-3 left-3 bg-obsidian-900/90 border border-obsidian-800 rounded-lg px-3 py-2 flex flex-wrap gap-2 text-[10px] font-mono text-slate-300 pointer-events-none">
-            {Object.entries(NODE_COLORS).map(([type, color]) => (
-              <span key={type} className="inline-flex items-center space-x-1">
+          <div className="absolute bottom-3 left-3 bg-carbon-900/90 backdrop-blur-md border border-line-subtle rounded-xl px-3 py-2 flex flex-wrap gap-2.5 text-[10px] font-mono text-ink-300 pointer-events-none">
+            {Object.entries(ENTITY_NODE_COLORS).map(([type, color]) => (
+              <span key={type} className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
                 <span>{type.replace('_', ' ')}</span>
               </span>
@@ -477,11 +441,9 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
         </div>
 
         {/* Side Inspector */}
-        <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-4 h-[540px] overflow-y-auto font-mono text-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-obsidian-800 pb-2.5">
-            <span className="text-slate-200 font-semibold uppercase tracking-wider text-[11px]">
-              Inspector
-            </span>
+        <div className="tn-panel p-5 h-[560px] overflow-y-auto font-mono text-xs space-y-4">
+          <div className="flex items-center justify-between border-b border-line-subtle pb-3">
+            <span className="tn-section-label text-ink-200">Inspector</span>
             {(selectedNode || selectedEdge) && (
               <button
                 type="button"
@@ -489,7 +451,7 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
                   setSelectedNode(null);
                   setSelectedEdge(null);
                 }}
-                className="text-slate-400 hover:text-slate-100"
+                className="tn-btn-icon"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -497,29 +459,31 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
           </div>
 
           {selectedNode ? (
-            <div className="space-y-3">
-              <div>
-                <div className="text-[10px] text-slate-400">ENTITY</div>
-                <div className="text-sm font-semibold text-slate-100 break-all mt-0.5">
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <div className="text-[10px] text-ink-500">ENTITY</div>
+                <div className="font-display text-sm font-semibold text-ink-100 break-all">
                   {selectedNode.displayName}
                 </div>
-                <div className="text-[11px] text-cyan-400 break-all">
+                <div className="text-[11px] text-pulse-300 break-all">
                   {selectedNode.normalizedValue}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div className="p-2.5 bg-obsidian-950/70 rounded border border-obsidian-800">
-                  <div className="text-[10px] text-slate-400">RISK</div>
-                  <div className="text-gold-400 font-semibold">{selectedNode.riskScore} / 100</div>
+                <div className="p-3 bg-carbon-925 rounded-xl border border-line-subtle">
+                  <div className="text-[10px] text-ink-500">RISK</div>
+                  <div className="text-flare-300 font-semibold mt-0.5">
+                    {selectedNode.riskScore} / 100
+                  </div>
                 </div>
-                <div className="p-2.5 bg-obsidian-950/70 rounded border border-obsidian-800">
-                  <div className="text-[10px] text-slate-400">DEGREE</div>
-                  <div className="text-cyan-400 font-semibold">{selectedNode.degree}</div>
+                <div className="p-3 bg-carbon-925 rounded-xl border border-line-subtle">
+                  <div className="text-[10px] text-ink-500">DEGREE</div>
+                  <div className="text-signal-300 font-semibold mt-0.5">{selectedNode.degree}</div>
                 </div>
-                <div className="p-2.5 bg-obsidian-950/70 rounded border border-obsidian-800 col-span-2">
-                  <div className="text-[10px] text-slate-400">OCCURRENCES</div>
-                  <div className="text-slate-200">{selectedNode.occurrenceCount} events</div>
+                <div className="p-3 bg-carbon-925 rounded-xl border border-line-subtle col-span-2">
+                  <div className="text-[10px] text-ink-500">OCCURRENCES</div>
+                  <div className="text-ink-200 mt-0.5">{selectedNode.occurrenceCount} events</div>
                 </div>
               </div>
 
@@ -527,7 +491,7 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
                 type="button"
                 onClick={() => expandMutation.mutate(selectedNode.id)}
                 disabled={expandMutation.isPending}
-                className="w-full py-2 px-3 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-[11px] uppercase tracking-wider flex items-center justify-center space-x-1.5 disabled:opacity-50 transition-colors"
+                className="tn-btn-primary w-full py-2.5"
               >
                 <Expand className="w-3.5 h-3.5" />
                 <span>
@@ -536,45 +500,53 @@ export const GraphTab: React.FC<GraphTabProps> = ({ investigationId }) => {
               </button>
             </div>
           ) : selectedEdge ? (
-            <div className="space-y-3">
-              <div>
-                <div className="text-[10px] text-slate-400">RELATIONSHIP</div>
-                <div className="text-sm font-semibold text-gold-400 mt-0.5">
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <div className="text-[10px] text-ink-500">RELATIONSHIP</div>
+                <div className="font-display text-sm font-semibold text-pulse-300">
                   {selectedEdge.relationshipType}
                 </div>
                 {selectedEdge.ruleCode && (
-                  <div className="text-[11px] text-cyan-400">Rule: {selectedEdge.ruleCode}</div>
+                  <div className="text-[11px] text-signal-300">Rule: {selectedEdge.ruleCode}</div>
                 )}
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div className="p-2.5 bg-obsidian-950/70 rounded border border-obsidian-800">
-                  <div className="text-[10px] text-slate-400">CONFIDENCE</div>
-                  <div className="text-emerald-400 font-semibold">
+                <div className="p-3 bg-carbon-925 rounded-xl border border-line-subtle">
+                  <div className="text-[10px] text-ink-500">CONFIDENCE</div>
+                  <div className="text-mint-300 font-semibold mt-0.5">
                     {Math.round(Number(selectedEdge.confidenceScore) * 100)}%
                   </div>
                 </div>
-                <div className="p-2.5 bg-obsidian-950/70 rounded border border-obsidian-800">
-                  <div className="text-[10px] text-slate-400">EVIDENCE</div>
-                  <div className="text-slate-200">{selectedEdge.supportingEventCount}</div>
+                <div className="p-3 bg-carbon-925 rounded-xl border border-line-subtle">
+                  <div className="text-[10px] text-ink-500">EVIDENCE</div>
+                  <div className="text-ink-200 mt-0.5">{selectedEdge.supportingEventCount}</div>
                 </div>
               </div>
 
               <div>
-                <div className="text-[10px] text-slate-400 mb-1">EXPLANATION</div>
-                <p className="font-sans text-xs text-slate-300 leading-relaxed">
+                <div className="text-[10px] text-ink-500 mb-1.5">EXPLANATION</div>
+                <p className="font-sans text-xs text-ink-300 leading-relaxed">
                   {selectedEdge.explanation}
                 </p>
               </div>
             </div>
           ) : (
-            <div className="text-slate-400 text-[11px] leading-relaxed">
-              Click any node or edge on the canvas to inspect forensic attributes, rule
-              explanations, and expand 1-hop neighbors.
+            <div className="text-ink-400 text-[11px] leading-relaxed space-y-4">
+              <p>
+                Click any node or edge on the canvas to inspect forensic attributes, rule
+                explanations, and expand 1-hop neighbors.
+              </p>
               {graphState && (
-                <div className="mt-4 pt-3 border-t border-obsidian-800 space-y-1 text-slate-300">
-                  <div>Nodes rendered: {graphState.nodes.length}</div>
-                  <div>Edges rendered: {graphState.edges.length}</div>
+                <div className="pt-3 border-t border-line-subtle space-y-1.5 text-ink-300">
+                  <div className="flex justify-between">
+                    <span className="text-ink-500">Nodes</span>
+                    <span>{graphState.nodes.length}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-500">Edges</span>
+                    <span>{graphState.edges.length}</span>
+                  </div>
                 </div>
               )}
             </div>

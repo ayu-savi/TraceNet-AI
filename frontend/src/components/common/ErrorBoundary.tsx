@@ -34,21 +34,19 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   render(): React.ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="p-8 m-4 bg-obsidian-900 border border-rose-500/40 rounded-xl text-center space-y-4 font-mono">
-          <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
-          <div className="text-sm font-semibold text-slate-100">
+        <div className="p-8 m-4 tn-panel border-crimson-500/40 text-center space-y-4 font-mono animate-fade-up">
+          <div className="w-12 h-12 rounded-2xl bg-crimson-500/10 border border-crimson-500/35 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6 text-crimson-400" />
+          </div>
+          <div className="text-sm font-display font-semibold text-ink-100">
             Something went wrong while rendering this view
           </div>
           {this.state.message && (
-            <div className="text-xs text-rose-300 max-w-lg mx-auto break-words">
+            <div className="text-xs text-crimson-300 max-w-lg mx-auto break-words bg-carbon-925 border border-line-subtle rounded-xl p-3">
               {this.state.message}
             </div>
           )}
-          <button
-            type="button"
-            onClick={this.handleReset}
-            className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs uppercase tracking-wider transition-colors"
-          >
+          <button type="button" onClick={this.handleReset} className="tn-btn-primary">
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Retry View</span>
           </button>

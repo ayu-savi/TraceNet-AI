@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertSeverity } from '../../types/threat';
+import { VIZ_THEME } from '../../theme/vizTheme';
 
 interface ThreatScoreGaugeProps {
   score: number;
@@ -9,24 +10,24 @@ interface ThreatScoreGaugeProps {
 
 const SEVERITY_COLOR: Record<AlertSeverity, { stroke: string; text: string; badge: string }> = {
   LOW: {
-    stroke: '#06b6d4',
-    text: 'text-cyan-400',
-    badge: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
+    stroke: VIZ_THEME.signal,
+    text: 'text-signal-300',
+    badge: 'bg-signal-400/10 text-signal-300 border-signal-400/30',
   },
   MEDIUM: {
-    stroke: '#f59e0b',
-    text: 'text-gold-400',
-    badge: 'bg-gold-500/10 text-gold-400 border-gold-500/30',
+    stroke: VIZ_THEME.pulse,
+    text: 'text-pulse-300',
+    badge: 'bg-pulse-400/10 text-pulse-300 border-pulse-400/30',
   },
   HIGH: {
-    stroke: '#fb923c',
-    text: 'text-orange-400',
-    badge: 'bg-orange-500/15 text-orange-400 border-orange-500/40',
+    stroke: VIZ_THEME.flare,
+    text: 'text-flare-300',
+    badge: 'bg-flare-400/15 text-flare-300 border-flare-400/35',
   },
   CRITICAL: {
-    stroke: '#f43f5e',
-    text: 'text-rose-400',
-    badge: 'bg-rose-500/15 text-rose-400 border-rose-500/40',
+    stroke: VIZ_THEME.crimson,
+    text: 'text-crimson-300',
+    badge: 'bg-crimson-500/15 text-crimson-300 border-crimson-500/40',
   },
 };
 
@@ -37,14 +38,14 @@ export const ThreatScoreGauge: React.FC<ThreatScoreGaugeProps> = ({
 }) => {
   const clamped = Math.max(0, Math.min(100, Math.round(score)));
   const radius = compact ? 30 : 48;
-  const strokeWidth = compact ? 6 : 9;
+  const strokeWidth = compact ? 6 : 8;
   const size = (radius + strokeWidth) * 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (clamped / 100) * circumference;
   const palette = SEVERITY_COLOR[severity] || SEVERITY_COLOR.LOW;
 
   return (
-    <div className="flex items-center space-x-4">
+    <div className="flex items-center gap-4">
       <div className="relative flex-shrink-0" style={{ width: size, height: size }}>
         <svg width={size} height={size} className="-rotate-90">
           <circle
@@ -52,7 +53,7 @@ export const ThreatScoreGauge: React.FC<ThreatScoreGaugeProps> = ({
             cy={size / 2}
             r={radius}
             fill="none"
-            stroke="#1e293b"
+            stroke={VIZ_THEME.gaugeTrack}
             strokeWidth={strokeWidth}
           />
           <circle
@@ -65,28 +66,28 @@ export const ThreatScoreGauge: React.FC<ThreatScoreGaugeProps> = ({
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={offset}
-            className="transition-all duration-500"
+            className="transition-all duration-700 ease-out"
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center font-mono">
           <span className={`${compact ? 'text-sm' : 'text-2xl'} font-bold ${palette.text}`}>
             {clamped}
           </span>
-          {!compact && <span className="text-[9px] text-slate-400">/ 100</span>}
+          {!compact && <span className="text-[9px] text-ink-500">/ 100</span>}
         </div>
       </div>
 
-      <div className="space-y-1 font-mono">
-        <div className="text-[10px] text-slate-400 uppercase tracking-wider">
+      <div className="space-y-1.5 font-mono">
+        <div className="text-[10px] text-ink-500 uppercase tracking-[0.14em]">
           {compact ? 'Case Risk' : 'Overall Threat Score'}
         </div>
         <span
-          className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-semibold uppercase ${palette.badge}`}
+          className={`inline-flex px-2.5 py-0.5 rounded-full border text-[10px] font-semibold uppercase tracking-wider ${palette.badge}`}
         >
           {severity}
         </span>
         {!compact && (
-          <div className="text-[10px] text-slate-500 max-w-[180px] leading-snug">
+          <div className="font-sans text-[11px] text-ink-400 max-w-[190px] leading-snug">
             Heuristic incident-scoped score (not a confirmed breach verdict).
           </div>
         )}

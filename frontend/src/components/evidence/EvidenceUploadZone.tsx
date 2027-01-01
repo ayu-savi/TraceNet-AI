@@ -142,16 +142,13 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-5 space-y-4"
-    >
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs font-mono font-semibold text-slate-200 uppercase tracking-wider flex items-center space-x-2">
-          <UploadCloud className="w-4 h-4 text-gold-500" />
+    <form onSubmit={handleSubmit} className="tn-panel p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-sm font-semibold text-ink-100 flex items-center gap-2">
+          <UploadCloud className="w-4 h-4 text-pulse-400" />
           <span>Ingest Forensic Evidence (Atomic CAS Vault)</span>
         </h2>
-        <span className="text-[10px] font-mono text-slate-400">
+        <span className="px-2.5 py-0.5 rounded-full bg-carbon-925 border border-line-subtle text-[10px] font-mono text-ink-400">
           Max 500 MB · SHA-256 Deduplicated
         </span>
       </div>
@@ -169,10 +166,10 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
         onDragLeave={() => setDragActive(false)}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
-        className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors ${
+        className={`relative overflow-hidden border border-dashed rounded-2xl p-7 text-center cursor-pointer transition-all duration-200 ${
           dragActive
-            ? 'border-gold-400 bg-gold-500/10'
-            : 'border-obsidian-800 hover:border-gold-500/50 bg-obsidian-950/60'
+            ? 'border-pulse-400 bg-pulse-400/10 shadow-glow-pulse'
+            : 'border-line-strong hover:border-pulse-400/60 bg-carbon-925/80 hover:bg-carbon-925'
         }`}
       >
         <input
@@ -183,13 +180,15 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
           className="hidden"
         />
         {selectedFile ? (
-          <div className="flex items-center justify-center space-x-3">
-            <FileUp className="w-5 h-5 text-cyan-400" />
+          <div className="flex items-center justify-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-pulse-400/15 border border-pulse-400/35 flex items-center justify-center">
+              <FileUp className="w-5 h-5 text-pulse-400" />
+            </div>
             <div className="text-left">
-              <div className="text-xs font-mono font-semibold text-slate-100">
+              <div className="text-xs font-mono font-semibold text-ink-100">
                 {selectedFile.name}
               </div>
-              <div className="text-[11px] font-mono text-slate-400">
+              <div className="text-[11px] font-mono text-ink-400">
                 {formatBytes(selectedFile.size)}
               </div>
             </div>
@@ -200,21 +199,23 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
                 setSelectedFile(null);
                 if (fileInputRef.current) fileInputRef.current.value = '';
               }}
-              className="p-1 text-slate-400 hover:text-rose-400 transition-colors"
+              className="tn-btn-icon hover:text-crimson-300"
               title="Clear file"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         ) : (
-          <div className="space-y-1.5">
-            <UploadCloud className="w-7 h-7 text-gold-500/80 mx-auto" />
-            <div className="text-xs font-mono text-slate-200">
-              Drag &amp; drop evidence log here, or{' '}
-              <span className="text-gold-400 underline">browse files</span>
+          <div className="space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-pulse-400/10 border border-pulse-400/25 flex items-center justify-center mx-auto">
+              <UploadCloud className="w-6 h-6 text-pulse-400" />
             </div>
-            <div className="text-[11px] font-mono text-slate-400">
-              Supports CSV, JSON / NDJSON, Syslog RFC 5424, and Linux auth.log
+            <div className="text-xs font-medium text-ink-200">
+              Drag &amp; drop evidence log here, or{' '}
+              <span className="text-pulse-400 underline underline-offset-2">browse files</span>
+            </div>
+            <div className="text-[11px] font-mono text-ink-500">
+              CSV · JSON / NDJSON · Syslog RFC 5424 · Linux auth.log
             </div>
           </div>
         )}
@@ -223,13 +224,13 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
       {/* Metadata fields */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div>
-          <label className="block text-[11px] font-mono text-slate-400 mb-1">
+          <label className="block text-[10px] font-mono uppercase tracking-wider text-ink-400 mb-1.5">
             Parser / File Type
           </label>
           <select
             value={fileType}
             onChange={(e) => setFileType(e.target.value as '' | EvidenceFileType)}
-            className="w-full px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+            className="tn-select w-full"
           >
             {FILE_TYPE_OPTIONS.map((opt) => (
               <option key={opt.value || 'auto'} value={opt.value}>
@@ -240,7 +241,7 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
         </div>
 
         <div>
-          <label className="block text-[11px] font-mono text-slate-400 mb-1">
+          <label className="block text-[10px] font-mono uppercase tracking-wider text-ink-400 mb-1.5">
             Source Attribution (Optional)
           </label>
           <input
@@ -248,12 +249,12 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
             value={sourceAttribution}
             onChange={(e) => setSourceAttribution(e.target.value)}
             placeholder="e.g., Bastion-US-East-01"
-            className="w-full px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-gold-500"
+            className="tn-input"
           />
         </div>
 
         <div>
-          <label className="block text-[11px] font-mono text-slate-400 mb-1">
+          <label className="block text-[10px] font-mono uppercase tracking-wider text-ink-400 mb-1.5">
             Notes / Description (Optional)
           </label>
           <input
@@ -261,17 +262,17 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="e.g., SSH auth log from triage image"
-            className="w-full px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-gold-500"
+            className="tn-input"
           />
         </div>
       </div>
 
       {errorMsg && (
         <div
-          className={`p-3 rounded-lg border flex items-start space-x-2 text-xs font-mono ${
+          className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-xs font-mono ${
             isDuplicateError
-              ? 'bg-gold-500/10 border-gold-500/40 text-gold-400'
-              : 'bg-rose-950/40 border-rose-800/80 text-rose-300'
+              ? 'bg-flare-400/10 border-flare-400/35 text-flare-300'
+              : 'bg-crimson-500/10 border-crimson-500/35 text-crimson-300'
           }`}
         >
           <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -280,21 +281,21 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
       )}
 
       {successMsg && (
-        <div className="p-3 rounded-lg border bg-emerald-950/40 border-emerald-800/80 flex items-start space-x-2 text-xs font-mono text-emerald-300">
+        <div className="p-3.5 rounded-xl border bg-mint-500/10 border-mint-500/30 flex items-start gap-2.5 text-xs font-mono text-mint-300">
           <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {uploadMutation.isPending && (
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px] font-mono text-gold-400">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-mono text-pulse-300">
             <span>Streaming upload to CAS vault…</span>
             <span>{uploadPercent}%</span>
           </div>
-          <div className="w-full h-1.5 bg-obsidian-950 rounded-full overflow-hidden border border-obsidian-800">
+          <div className="w-full h-1.5 bg-carbon-950 rounded-full overflow-hidden border border-line-subtle">
             <div
-              className="h-full bg-gold-500 transition-all duration-150"
+              className="h-full bg-gradient-to-r from-pulse-500 to-signal-400 transition-all duration-150"
               style={{ width: `${Math.max(4, uploadPercent)}%` }}
             />
           </div>
@@ -305,7 +306,7 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
         <button
           type="submit"
           disabled={!selectedFile || uploadMutation.isPending}
-          className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs font-mono uppercase tracking-wider disabled:opacity-40 transition-colors"
+          className="tn-btn-primary"
         >
           <UploadCloud className="w-4 h-4" />
           <span>{uploadMutation.isPending ? `Uploading ${uploadPercent}%…` : 'Upload to Vault'}</span>

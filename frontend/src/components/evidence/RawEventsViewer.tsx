@@ -39,11 +39,11 @@ const SEVERITY_OPTIONS: Array<{ value: '' | EventSeverity; label: string }> = [
 ];
 
 const SEVERITY_STYLES: Record<EventSeverity, string> = {
-  CRITICAL: 'bg-rose-500/20 text-rose-300 border-rose-500/50',
-  HIGH: 'bg-rose-500/10 text-rose-400 border-rose-500/30',
-  MEDIUM: 'bg-gold-500/10 text-gold-400 border-gold-500/30',
-  LOW: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
-  INFORMATIONAL: 'bg-slate-800 text-slate-300 border-slate-700',
+  CRITICAL: 'bg-crimson-500/20 text-crimson-300 border-crimson-500/45',
+  HIGH: 'bg-flare-400/15 text-flare-300 border-flare-400/35',
+  MEDIUM: 'bg-pulse-400/10 text-pulse-300 border-pulse-400/30',
+  LOW: 'bg-signal-400/10 text-signal-300 border-signal-400/30',
+  INFORMATIONAL: 'bg-carbon-800 text-ink-300 border-line-strong',
 };
 
 function formatJson(raw: string): string {
@@ -87,9 +87,9 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
   return (
     <div className="space-y-4">
       {/* Filters */}
-      <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-4 grid grid-cols-1 md:grid-cols-4 gap-3">
+      <div className="tn-panel p-4 grid grid-cols-1 md:grid-cols-4 gap-3">
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-ink-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={search}
@@ -98,7 +98,7 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
               setPage(0);
             }}
             placeholder="Search IP, user, host, raw log…"
-            className="w-full pl-9 pr-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-gold-500"
+            className="tn-input pl-10"
           />
         </div>
 
@@ -108,7 +108,7 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
             setEvidenceId(e.target.value);
             setPage(0);
           }}
-          className="px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+          className="tn-select w-full"
         >
           <option value="">All Evidence Files</option>
           {(evidencePage?.items ?? []).map((ev) => (
@@ -124,7 +124,7 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
             setCategory(e.target.value as '' | EventCategory);
             setPage(0);
           }}
-          className="px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+          className="tn-select w-full"
         >
           {CATEGORY_OPTIONS.map((opt) => (
             <option key={opt.value || 'all'} value={opt.value}>
@@ -139,7 +139,7 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
             setSeverity(e.target.value as '' | EventSeverity);
             setPage(0);
           }}
-          className="px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+          className="tn-select w-full"
         >
           {SEVERITY_OPTIONS.map((opt) => (
             <option key={opt.value || 'all'} value={opt.value}>
@@ -150,18 +150,21 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
       </div>
 
       {/* Events Table */}
-      <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-3 border-b border-obsidian-800 flex items-center space-x-2">
-          <Layers className="w-4 h-4 text-emerald-400" />
-          <h3 className="text-xs font-mono font-semibold text-slate-200 uppercase tracking-wider">
-            Parsed Forensic Events ({data?.totalElements ?? 0})
+      <div className="tn-panel overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-line-subtle flex items-center gap-2">
+          <Layers className="w-4 h-4 text-mint-400" />
+          <h3 className="font-display text-sm font-semibold text-ink-100">
+            Parsed Forensic Events{' '}
+            <span className="font-mono text-xs text-ink-500 font-normal">
+              ({data?.totalElements ?? 0})
+            </span>
           </h3>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-obsidian-950/80 border-b border-obsidian-800 text-[11px] font-mono uppercase tracking-wider text-slate-400">
+              <tr className="tn-table-head">
                 <th className="py-3 px-4">Timestamp (UTC)</th>
                 <th className="py-3 px-4">Severity</th>
                 <th className="py-3 px-4">Category</th>
@@ -171,16 +174,16 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
                 <th className="py-3 px-4">Line #</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-obsidian-800 text-xs">
+            <tbody className="divide-y divide-line-subtle text-xs">
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center font-mono text-slate-400">
+                  <td colSpan={7} className="py-10 text-center font-mono text-ink-400">
                     Loading parsed events…
                   </td>
                 </tr>
               ) : isError ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center font-mono text-rose-400">
+                  <td colSpan={7} className="py-10 text-center font-mono text-crimson-300">
                     Failed to load forensic events.
                   </td>
                 </tr>
@@ -189,40 +192,40 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
                   <tr
                     key={ev.id}
                     onClick={() => setSelectedEvent(ev)}
-                    className="hover:bg-obsidian-850 cursor-pointer transition-colors"
+                    className="hover:bg-carbon-850/80 cursor-pointer transition-colors"
                   >
-                    <td className="py-2.5 px-4 font-mono text-[11px] text-slate-300 whitespace-nowrap">
+                    <td className="py-2.5 px-4 font-mono text-[11px] text-ink-300 whitespace-nowrap">
                       {new Date(ev.timestampUtc).toISOString().replace('T', ' ').slice(0, 19)}Z
                     </td>
                     <td className="py-2.5 px-4 whitespace-nowrap">
                       <span
-                        className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono font-semibold uppercase ${SEVERITY_STYLES[ev.severity]}`}
+                        className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold uppercase ${SEVERITY_STYLES[ev.severity]}`}
                       >
                         {ev.severity}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[11px] text-cyan-400 whitespace-nowrap">
+                    <td className="py-2.5 px-4 font-mono text-[11px] text-signal-300 whitespace-nowrap">
                       {ev.category}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[11px] text-slate-100 whitespace-nowrap">
+                    <td className="py-2.5 px-4 font-mono text-[11px] text-ink-100 whitespace-nowrap">
                       {ev.eventType}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[11px] text-slate-300 whitespace-nowrap">
+                    <td className="py-2.5 px-4 font-mono text-[11px] text-ink-300 whitespace-nowrap">
                       {ev.sourceIp || '—'}
                       {ev.destinationIp ? ` → ${ev.destinationIp}` : ''}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[11px] text-slate-300 whitespace-nowrap">
+                    <td className="py-2.5 px-4 font-mono text-[11px] text-ink-300 whitespace-nowrap">
                       {ev.username || '—'}
                       {ev.hostname ? ` @ ${ev.hostname}` : ''}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                    <td className="py-2.5 px-4 font-mono text-[11px] text-ink-500 whitespace-nowrap">
                       {ev.rawRecordNumber}
                     </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center font-mono text-slate-400">
+                  <td colSpan={7} className="py-10 text-center font-mono text-ink-400">
                     No parsed events found matching your filters.
                   </td>
                 </tr>
@@ -232,22 +235,26 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
         </div>
 
         {data && data.totalPages > 1 && (
-          <div className="px-4 py-3 border-t border-obsidian-800 bg-obsidian-950/60 flex items-center justify-between text-xs font-mono text-slate-400">
+          <div className="px-4 py-3 border-t border-line-subtle bg-carbon-925/70 flex items-center justify-between text-xs font-mono text-ink-400">
             <span>
               Page {data.page + 1} of {data.totalPages} · {data.totalElements} events
             </span>
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
                 disabled={data.first}
-                className="p-1.5 rounded border border-obsidian-800 hover:border-gold-500/40 disabled:opacity-40"
+                className="tn-btn-icon"
+                aria-label="Previous page"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={() => setPage((p) => p + 1)}
                 disabled={data.last}
-                className="p-1.5 rounded border border-obsidian-800 hover:border-gold-500/40 disabled:opacity-40"
+                className="tn-btn-icon"
+                aria-label="Next page"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -260,26 +267,27 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
       {selectedEvent && (
         <div
           onClick={() => setSelectedEvent(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian-950/80 backdrop-blur-sm p-4"
+          className="tn-modal-overlay"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[85vh] flex flex-col bg-obsidian-900 border border-obsidian-800 rounded-xl shadow-2xl overflow-hidden"
+            className="tn-modal-card w-full max-w-2xl max-h-[85vh] flex flex-col"
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-obsidian-800">
-              <div className="flex items-center space-x-2">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-line-subtle bg-carbon-925/60">
+              <div className="flex items-center gap-2.5">
                 <span
-                  className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono font-semibold uppercase ${SEVERITY_STYLES[selectedEvent.severity]}`}
+                  className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold uppercase ${SEVERITY_STYLES[selectedEvent.severity]}`}
                 >
                   {selectedEvent.severity}
                 </span>
-                <h3 className="text-sm font-mono font-semibold text-slate-100">
+                <h3 className="font-display text-sm font-semibold text-ink-100">
                   {selectedEvent.eventType}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedEvent(null)}
-                className="p-1 text-slate-400 hover:text-slate-100"
+                className="tn-btn-icon"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -287,34 +295,34 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
 
             <div className="p-6 overflow-y-auto space-y-4 font-mono text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 bg-obsidian-950/70 rounded border border-obsidian-800">
-                  <div className="text-[10px] text-slate-400 mb-1">TIMESTAMP (UTC)</div>
-                  <div className="text-slate-100">{selectedEvent.timestampUtc}</div>
+                <div className="p-3 bg-carbon-925 rounded-xl border border-line-subtle">
+                  <div className="text-[10px] text-ink-500 mb-1">TIMESTAMP (UTC)</div>
+                  <div className="text-ink-100">{selectedEvent.timestampUtc}</div>
                 </div>
-                <div className="p-3 bg-obsidian-950/70 rounded border border-obsidian-800">
-                  <div className="text-[10px] text-slate-400 mb-1">PARSER / LOCATOR</div>
-                  <div className="text-cyan-400">
+                <div className="p-3 bg-carbon-925 rounded-xl border border-line-subtle">
+                  <div className="text-[10px] text-ink-500 mb-1">PARSER / LOCATOR</div>
+                  <div className="text-signal-300">
                     {selectedEvent.parserName} · line #{selectedEvent.rawRecordNumber}
                   </div>
                 </div>
-                <div className="p-3 bg-obsidian-950/70 rounded border border-obsidian-800 sm:col-span-2">
-                  <div className="text-[10px] text-slate-400 mb-1">EVENT FINGERPRINT (SHA-256)</div>
-                  <div className="text-gold-400 break-all text-[11px]">
+                <div className="p-3 bg-carbon-925 rounded-xl border border-line-subtle sm:col-span-2">
+                  <div className="text-[10px] text-ink-500 mb-1">EVENT FINGERPRINT (SHA-256)</div>
+                  <div className="text-pulse-300 break-all text-[11px]">
                     {selectedEvent.eventFingerprint}
                   </div>
                 </div>
               </div>
 
               <div>
-                <div className="text-[10px] text-slate-400 uppercase mb-1.5">Raw Log Payload</div>
-                <pre className="p-3 bg-obsidian-950 border border-obsidian-800 rounded-lg text-[11px] text-slate-200 whitespace-pre-wrap break-all overflow-x-auto">
+                <div className="tn-section-label mb-1.5">Raw Log Payload</div>
+                <pre className="p-3.5 bg-carbon-950 border border-line-subtle rounded-xl text-[11px] text-ink-200 whitespace-pre-wrap break-all overflow-x-auto">
                   <code>{selectedEvent.rawPayload}</code>
                 </pre>
               </div>
 
               <div>
-                <div className="text-[10px] text-slate-400 uppercase mb-1.5">Parsed Attributes</div>
-                <pre className="p-3 bg-obsidian-950 border border-obsidian-800 rounded-lg text-[11px] text-cyan-300 overflow-x-auto">
+                <div className="tn-section-label mb-1.5">Parsed Attributes</div>
+                <pre className="p-3.5 bg-carbon-950 border border-line-subtle rounded-xl text-[11px] text-pulse-300 overflow-x-auto">
                   <code>{formatJson(selectedEvent.parsedAttributes)}</code>
                 </pre>
               </div>

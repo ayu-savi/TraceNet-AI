@@ -1,82 +1,198 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
-  ShieldAlert,
-  LayoutDashboard,
-  FolderLock,
-  FileSearch,
-  Network,
+  Activity,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Cpu,
+  FileSearch,
   FileText,
+  FolderKanban,
+  LayoutGrid,
+  Lock,
+  Network,
   Settings,
+  ShieldAlert,
+  X,
 } from 'lucide-react';
+import { BrandLogo } from '../common/BrandLogo';
 
-export const Sidebar: React.FC = () => {
-  const navItems = [
-    { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-    { name: 'Investigations', path: '/investigations', icon: FolderLock },
-    { name: 'Evidence Vault', path: '/evidence', icon: FileSearch },
-    { name: 'Intelligence Graph', path: '/graph', icon: Network },
-    { name: 'Incident Timeline', path: '/timeline', icon: Clock },
-    { name: 'Threat Alerts', path: '/threats', icon: ShieldAlert },
-    { name: 'AI Copilot', path: '/assistant', icon: Cpu },
-    { name: 'Forensic Reports', path: '/reports', icon: FileText },
-    { name: 'Settings & Audit', path: '/settings', icon: Settings },
-  ];
+interface SidebarProps {
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
+}
 
-  return (
-    <aside className="w-64 bg-[#0a0f1d] border-r border-slate-800 flex flex-col z-20">
-      {/* Brand Header */}
-      <div className="h-16 flex items-center px-6 border-b border-slate-800/80 bg-[#070a13]">
-        <div className="flex items-center space-x-3">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-amber-500 to-amber-700 p-0.5 flex items-center justify-center shadow-lg shadow-amber-500/20">
-            <ShieldAlert className="w-5 h-5 text-slate-950 stroke-[2.5]" />
-          </div>
-          <div>
-            <span className="font-bold tracking-wider text-slate-100 text-base">
-              TRACENET<span className="text-amber-500 ml-1">AI</span>
-            </span>
-            <div className="text-[10px] text-slate-400 font-mono tracking-widest uppercase">
-              Forensic OS 2.0
-            </div>
-          </div>
-        </div>
+const NAV_GROUPS = [
+  {
+    label: 'Command',
+    items: [
+      { name: 'Dashboard', path: '/dashboard', icon: LayoutGrid },
+      { name: 'Investigations', path: '/investigations', icon: FolderKanban },
+    ],
+  },
+  {
+    label: 'Modules',
+    items: [
+      { name: 'Evidence Vault', path: '/evidence', icon: FileSearch },
+      { name: 'Attack Graph', path: '/graph', icon: Network },
+      { name: 'Timeline', path: '/timeline', icon: Clock },
+      { name: 'Threat Alerts', path: '/threats', icon: ShieldAlert },
+      { name: 'AI Copilot', path: '/assistant', icon: Cpu },
+      { name: 'Reports', path: '/reports', icon: FileText },
+    ],
+  },
+  {
+    label: 'Governance',
+    items: [{ name: 'Settings & Audit', path: '/settings', icon: Settings }],
+  },
+];
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  collapsed,
+  onToggleCollapse,
+  mobileOpen,
+  onCloseMobile,
+}) => {
+  const renderNavContent = (isCompact: boolean, isMobile = false) => (
+    <div className="flex flex-col h-full bg-carbon-925 border-r border-line-subtle">
+      {/* Brand Row */}
+      <div
+        className={`h-14 flex items-center border-b border-line-subtle px-4 ${
+          isCompact ? 'justify-center' : 'justify-between'
+        }`}
+      >
+        <BrandLogo compact={isCompact} />
+        {isMobile && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation"
+            className="tn-btn-icon lg:hidden"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
-      {/* Navigation items */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        <div className="px-3 pb-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider font-mono">
-          Operations
-        </div>
-        {navItems.map((item) => (
-          <NavLink
-            key={item.name}
-            to={item.path}
-            className={({ isActive }) =>
-              `flex items-center px-3 py-2.5 rounded-md text-xs font-medium transition-all group ${
-                isActive
-                  ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30 shadow-inner'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-              }`
-            }
-          >
-            <item.icon className="w-4 h-4 mr-3 text-slate-400 group-hover:text-amber-400 transition-colors" />
-            <span>{item.name}</span>
-          </NavLink>
+      {/* Grouped Navigation */}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Primary navigation">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label} className="space-y-1">
+            {!isCompact && (
+              <div className="px-3 pb-1.5 tn-section-label">{group.label}</div>
+            )}
+            {group.items.map((item) => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={isMobile ? onCloseMobile : undefined}
+                title={isCompact ? item.name : undefined}
+                className={({ isActive }) =>
+                  `relative flex items-center gap-3 rounded-xl text-[13px] font-medium transition-all duration-150 group ${
+                    isCompact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
+                  } ${
+                    isActive
+                      ? 'bg-pulse-400/10 text-pulse-300'
+                      : 'text-ink-400 hover:text-ink-100 hover:bg-carbon-850'
+                  }`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-pulse-400"
+                      />
+                    )}
+                    <item.icon
+                      className={`w-[17px] h-[17px] flex-shrink-0 transition-colors ${
+                        isActive
+                          ? 'text-pulse-400'
+                          : 'text-ink-500 group-hover:text-ink-200'
+                      }`}
+                    />
+                    {!isCompact && <span className="truncate">{item.name}</span>}
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </div>
         ))}
       </nav>
 
-      {/* Forensic Node Identity */}
-      <div className="p-4 border-t border-obsidian-800 bg-obsidian-950/80">
-        <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1">
-          <span>CAS VAULT</span>
-          <span className="text-cyan-400">SHA-256</span>
-        </div>
-        <div className="text-[10px] font-mono text-slate-400 truncate">
-          Immutable • Read-Only
-        </div>
+      {/* Vault Status & Collapse Toggle */}
+      <div className="p-3 border-t border-line-subtle space-y-2.5">
+        {!isCompact && (
+          <div className="p-3 rounded-xl bg-carbon-900 border border-line-subtle space-y-1.5">
+            <div className="flex items-center justify-between text-[10px] font-mono">
+              <span className="text-ink-400 flex items-center gap-1.5">
+                <Lock className="w-3 h-3 text-pulse-400" />
+                CAS VAULT
+              </span>
+              <span className="text-mint-400 font-semibold inline-flex items-center gap-1">
+                <Activity className="w-2.5 h-2.5" />
+                SHA-256
+              </span>
+            </div>
+            <div className="text-[10px] font-mono text-ink-500">
+              Content-addressed · Read-only
+            </div>
+          </div>
+        )}
+
+        {!isMobile && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={isCompact ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-line-subtle bg-carbon-900 hover:bg-carbon-850 hover:border-line-strong text-[11px] font-mono text-ink-400 hover:text-ink-100 transition-colors"
+          >
+            {isCompact ? (
+              <ChevronRight className="w-4 h-4" />
+            ) : (
+              <>
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Collapse Rail</span>
+              </>
+            )}
+          </button>
+        )}
       </div>
-    </aside>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop Rail */}
+      <aside
+        className={`hidden lg:flex flex-col flex-shrink-0 z-20 transition-[width] duration-200 ease-out ${
+          collapsed ? 'w-[72px]' : 'w-[252px]'
+        }`}
+      >
+        {renderNavContent(collapsed, false)}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 lg:hidden flex animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation"
+        >
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={onCloseMobile}
+          />
+          <aside className="relative z-10 w-[264px] max-w-[85vw] h-full shadow-modal">
+            {renderNavContent(false, true)}
+          </aside>
+        </div>
+      )}
+    </>
   );
 };

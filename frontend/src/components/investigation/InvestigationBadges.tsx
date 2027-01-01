@@ -1,32 +1,51 @@
 import React from 'react';
 import { InvestigationPriority, InvestigationStatus } from '../../types/investigation';
 
-const STATUS_STYLES: Record<InvestigationStatus, string> = {
-  OPEN: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
-  ACTIVE: 'bg-gold-500/10 text-gold-400 border-gold-500/30',
-  PENDING_REVIEW: 'bg-violet-500/10 text-violet-300 border-violet-500/30',
-  CLOSED: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
-  ARCHIVED: 'bg-slate-800 text-slate-400 border-slate-700',
+const STATUS_STYLES: Record<InvestigationStatus, { wrap: string; dot: string }> = {
+  OPEN: {
+    wrap: 'bg-signal-400/10 text-signal-300 border-signal-400/30',
+    dot: 'bg-signal-400',
+  },
+  ACTIVE: {
+    wrap: 'bg-pulse-400/10 text-pulse-300 border-pulse-400/30',
+    dot: 'bg-pulse-400 animate-pulse-dot',
+  },
+  PENDING_REVIEW: {
+    wrap: 'bg-iris-400/10 text-iris-300 border-iris-400/30',
+    dot: 'bg-iris-400',
+  },
+  CLOSED: {
+    wrap: 'bg-mint-400/10 text-mint-300 border-mint-400/30',
+    dot: 'bg-mint-400',
+  },
+  ARCHIVED: {
+    wrap: 'bg-carbon-800 text-ink-400 border-line-strong',
+    dot: 'bg-ink-500',
+  },
 };
 
 const PRIORITY_STYLES: Record<InvestigationPriority, string> = {
-  LOW: 'bg-slate-800 text-slate-300 border-slate-700',
-  MEDIUM: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
-  HIGH: 'bg-gold-500/10 text-gold-400 border-gold-500/30',
-  CRITICAL: 'bg-rose-500/15 text-rose-400 border-rose-500/40',
+  LOW: 'bg-carbon-800 text-ink-300 border-line-strong',
+  MEDIUM: 'bg-signal-400/10 text-signal-300 border-signal-400/30',
+  HIGH: 'bg-flare-400/10 text-flare-300 border-flare-400/35',
+  CRITICAL: 'bg-crimson-500/15 text-crimson-300 border-crimson-500/40',
 };
 
-export const StatusBadge: React.FC<{ status: InvestigationStatus }> = ({ status }) => (
-  <span
-    className={`inline-flex items-center px-2 py-0.5 rounded border text-[10px] font-mono font-semibold uppercase tracking-wide ${STATUS_STYLES[status]}`}
-  >
-    {status.replace('_', ' ')}
-  </span>
-);
+export const StatusBadge: React.FC<{ status: InvestigationStatus }> = ({ status }) => {
+  const style = STATUS_STYLES[status];
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-semibold uppercase tracking-wider ${style.wrap}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
+      {status.replace('_', ' ')}
+    </span>
+  );
+};
 
 export const PriorityBadge: React.FC<{ priority: InvestigationPriority }> = ({ priority }) => (
   <span
-    className={`inline-flex items-center px-2 py-0.5 rounded border text-[10px] font-mono font-semibold uppercase tracking-wide ${PRIORITY_STYLES[priority]}`}
+    className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold uppercase tracking-wider ${PRIORITY_STYLES[priority]}`}
   >
     {priority}
   </span>

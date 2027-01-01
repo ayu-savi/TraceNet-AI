@@ -88,14 +88,14 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ investigationId }) => {
           e.preventDefault();
           generateMutation.mutate();
         }}
-        className="bg-obsidian-900 border border-obsidian-800 rounded-xl p-5 space-y-4"
+        className="tn-panel p-5 space-y-4"
       >
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-mono font-semibold text-slate-100 uppercase tracking-wider flex items-center space-x-2">
-            <FileText className="w-4 h-4 text-gold-500" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-base font-semibold text-ink-100 flex items-center gap-2">
+            <FileText className="w-4 h-4 text-pulse-400" />
             <span>Forensic PDF Report Generator</span>
           </h2>
-          <span className="text-[10px] font-mono text-slate-400">
+          <span className="px-2.5 py-0.5 rounded-full bg-carbon-925 border border-line-subtle text-[10px] font-mono text-ink-400">
             Flying Saucer / OpenPDF · SHA-256 Sealed
           </span>
         </div>
@@ -106,23 +106,19 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ investigationId }) => {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Custom report title (optional)…"
-            className="md:col-span-2 px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-gold-500"
+            className="tn-input md:col-span-2"
           />
 
           <select
             value={reportType}
             onChange={(e) => setReportType(e.target.value as ReportType)}
-            className="px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+            className="tn-select w-full"
           >
             <option value="EXECUTIVE_SUMMARY">Executive Summary</option>
             <option value="FULL_FORENSIC">Full Forensic Report</option>
           </select>
 
-          <button
-            type="submit"
-            disabled={generateMutation.isPending}
-            className="inline-flex items-center justify-center space-x-2 px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs font-mono uppercase tracking-wider disabled:opacity-50 transition-colors"
-          >
+          <button type="submit" disabled={generateMutation.isPending} className="tn-btn-primary">
             {generateMutation.isPending ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin" />
@@ -138,7 +134,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ investigationId }) => {
         </div>
 
         {errorMsg && (
-          <div className="p-3 rounded-lg border bg-rose-950/40 border-rose-800/80 flex items-center space-x-2 text-xs font-mono text-rose-300">
+          <div className="p-3.5 rounded-xl border bg-crimson-500/10 border-crimson-500/35 flex items-center gap-2 text-xs font-mono text-crimson-300">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -146,15 +142,16 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ investigationId }) => {
       </form>
 
       {/* Reports Table */}
-      <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-3 border-b border-obsidian-800 font-mono text-xs font-semibold text-slate-200 uppercase tracking-wider">
-          Generated Reports ({reports.length})
+      <div className="tn-panel overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-line-subtle font-display text-sm font-semibold text-ink-100">
+          Generated Reports{' '}
+          <span className="font-mono text-xs text-ink-500 font-normal">({reports.length})</span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-obsidian-950/80 border-b border-obsidian-800 text-[11px] font-mono uppercase tracking-wider text-slate-400">
+              <tr className="tn-table-head">
                 <th className="py-3 px-4">Title</th>
                 <th className="py-3 px-4">Type</th>
                 <th className="py-3 px-4 text-right">Size</th>
@@ -163,55 +160,55 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ investigationId }) => {
                 <th className="py-3 px-4 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-obsidian-800 text-xs">
+            <tbody className="divide-y divide-line-subtle text-xs">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center font-mono text-slate-400">
+                  <td colSpan={6} className="py-10 text-center font-mono text-ink-400">
                     Loading reports…
                   </td>
                 </tr>
               ) : isError ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center font-mono text-rose-400">
+                  <td colSpan={6} className="py-10 text-center font-mono text-crimson-300">
                     Failed to load forensic reports.
                   </td>
                 </tr>
               ) : reports.length > 0 ? (
                 reports.map((report) => (
-                  <tr key={report.id} className="hover:bg-obsidian-850/60 transition-colors">
-                    <td className="py-3 px-4 font-medium text-slate-100">{report.title}</td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 font-mono text-[10px] font-semibold text-cyan-400 uppercase">
+                  <tr key={report.id} className="hover:bg-carbon-850/70 transition-colors">
+                    <td className="py-3.5 px-4 font-medium text-ink-100">{report.title}</td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-md bg-signal-400/10 border border-signal-400/30 font-mono text-[10px] font-semibold text-signal-300 uppercase">
                         {report.reportType.replace('_', ' ')}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-300 text-right whitespace-nowrap">
+                    <td className="py-3.5 px-4 font-mono text-ink-300 text-right whitespace-nowrap">
                       {formatBytes(report.fileSizeBytes)}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="py-3.5 px-4 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => handleCopyHash(report)}
                         title={report.sha256Hash}
-                        className="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded bg-obsidian-950 border border-obsidian-800 hover:border-cyan-500/40 font-mono text-[11px] text-slate-300"
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-carbon-925 border border-line-subtle hover:border-pulse-400/40 font-mono text-[11px] text-ink-300"
                       >
                         <span>{report.sha256Hash.slice(0, 12)}…</span>
                         {copiedId === report.id ? (
-                          <Check className="w-3 h-3 text-emerald-400" />
+                          <Check className="w-3 h-3 text-mint-400" />
                         ) : (
-                          <Copy className="w-3 h-3 text-slate-400" />
+                          <Copy className="w-3 h-3 text-ink-500" />
                         )}
                       </button>
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">
+                    <td className="py-3.5 px-4 font-mono text-ink-400 whitespace-nowrap">
                       {new Date(report.generatedAt).toLocaleString()}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => handleDownload(report)}
                         disabled={downloadingId === report.id}
-                        className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded border border-gold-500/40 bg-gold-500/10 text-gold-400 hover:bg-gold-500/20 font-mono text-[11px] disabled:opacity-40"
+                        className="tn-btn-secondary py-1.5 border-pulse-400/35 text-pulse-300 hover:bg-pulse-400/10"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>{downloadingId === report.id ? 'Downloading…' : 'Download PDF'}</span>
@@ -221,7 +218,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ investigationId }) => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center font-mono text-slate-400">
+                  <td colSpan={6} className="py-10 text-center font-mono text-ink-400">
                     No forensic PDF reports generated yet.
                   </td>
                 </tr>
