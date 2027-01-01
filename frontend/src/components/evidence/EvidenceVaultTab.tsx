@@ -1,15 +1,30 @@
 import React, { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { listEvidence } from '../../api/evidence';
-import { EvidenceResponse, EvidenceStatus } from '../../types/evidence';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  downloadEvidenceBlob,
+  getEvidenceProvenance,
+  listEvidence,
+  verifyEvidenceIntegrity,
+} from '../../api/evidence';
+import { extractApiErrorMessage } from '../../api/client';
+import {
+  EvidenceIntegrityResponse,
+  EvidenceResponse,
+  EvidenceStatus,
+} from '../../types/evidence';
 import { EvidenceUploadZone } from './EvidenceUploadZone';
 import {
+  AlertTriangle,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   FileSearch,
+  History,
   RefreshCw,
+  ShieldCheck,
+  X,
 } from 'lucide-react';
 
 interface EvidenceVaultTabProps {
@@ -38,6 +53,10 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
   const queryClient = useQueryClient();
   const [page, setPage] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [verifyResults, setVerifyResults] = useState<Record<string, EvidenceIntegrityResponse>>({});
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [provenanceEvidenceId, setProvenanceEvidenceId] = useState<string | null>(null);
   const pageSize = 20;
 
   const { data, isLoading, isError, isFetching } = useQuery({
@@ -49,6 +68,34 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
         (ev) => ev.status === 'UPLOADED' || ev.status === 'PROCESSING'
       );
       return hasInFlight ? 2500 : false;
+    },
+  });
+
+  const {
+    data: provenance,
+    isLoading: provenanceLoading,
+    isError: provenanceError,
+  } = useQuery({
+    queryKey: ['evidence-provenance', investigationId, provenanceEvidenceId],
+    queryFn: () => getEvidenceProvenance(investigationId, provenanceEvidenceId as string),
+    enabled: Boolean(provenanceEvidenceId),
+  });
+
+  const verifyMutation = useMutation({
+    mutationFn: (evidenceId: string) => verifyEvidenceIntegrity(investigationId, evidenceId),
+    onSuccess: (result) => {
+      setActionError(null);
+      setVerifyResults((prev) => ({ ...prev, [result.evidenceId]: result }));
+      queryClient.invalidateQueries({ queryKey: ['evidence', investigationId] });
+      queryClient.invalidateQueries({ queryKey: ['audit-logs', investigationId] });
+      if (provenanceEvidenceId === result.evidenceId) {
+        queryClient.invalidateQueries({
+          queryKey: ['evidence-provenance', investigationId, result.evidenceId],
+        });
+      }
+    },
+    onError: (err) => {
+      setActionError(extractApiErrorMessage(err, 'Integrity verification failed'));
     },
   });
 
@@ -66,6 +113,31 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
     }
   };
 
+  const handleDownload = async (item: EvidenceResponse) => {
+    setActionError(null);
+    setDownloadingId(item.id);
+    try {
+      const { blob, sha256Header } = await downloadEvidenceBlob(investigationId, item.id);
+      if (sha256Header && sha256Header.toLowerCase() !== item.sha256Hash.toLowerCase()) {
+        setActionError('Downloaded SHA-256 header did not match recorded evidence hash.');
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = item.fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      queryClient.invalidateQueries({ queryKey: ['audit-logs', investigationId] });
+    } catch (err) {
+      setActionError(extractApiErrorMessage(err, 'Failed to download evidence artifact'));
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <EvidenceUploadZone
@@ -75,6 +147,22 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
           queryClient.invalidateQueries({ queryKey: ['evidence', investigationId] });
         }}
       />
+
+      {actionError && (
+        <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/40 text-xs font-mono text-rose-300 flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-rose-300 hover:text-rose-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-obsidian-800 flex items-center justify-between">
@@ -107,10 +195,10 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
                 <th className="py-3 px-4">File</th>
                 <th className="py-3 px-4">Type</th>
                 <th className="py-3 px-4 text-right">Size</th>
-                <th className="py-3 px-4">SHA-256</th>
+                <th className="py-3 px-4">SHA-256 / Integrity</th>
                 <th className="py-3 px-4">Status / Progress</th>
                 <th className="py-3 px-4 text-right">Events</th>
-                <th className="py-3 px-4 text-right">Uploaded</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-obsidian-800 text-xs">
@@ -135,6 +223,9 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
                     job?.status === 'PENDING' ||
                     job?.status === 'RUNNING';
                   const progress = job?.progressPercent ?? (ev.status === 'ANALYZED' ? 100 : 0);
+                  const verify = verifyResults[ev.id];
+                  const isVerifying =
+                    verifyMutation.isPending && verifyMutation.variables === ev.id;
 
                   return (
                     <tr key={ev.id} className="hover:bg-obsidian-850/60 transition-colors">
@@ -154,7 +245,7 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
                       <td className="py-3 px-4 font-mono text-slate-300 text-right whitespace-nowrap">
                         {formatBytes(ev.fileSizeBytes)}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 whitespace-nowrap space-y-1">
                         <button
                           type="button"
                           onClick={() => handleCopyHash(ev)}
@@ -168,8 +259,18 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
                             <Copy className="w-3 h-3 text-slate-400" />
                           )}
                         </button>
+                        {verify && (
+                          <div
+                            title={verify.message}
+                            className={`text-[10px] font-mono font-semibold ${
+                              verify.verified ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {verify.status} · {new Date(verify.verifiedAt).toLocaleTimeString()}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-3 px-4 min-w-[180px]">
+                      <td className="py-3 px-4 min-w-[160px]">
                         <div className="flex items-center space-x-2">
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded border text-[10px] font-mono font-semibold uppercase tracking-wide ${STATUS_BADGE_STYLES[ev.status]}`}
@@ -191,7 +292,10 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
                           </div>
                         )}
                         {ev.errorMessage && (
-                          <div className="text-[10px] font-mono text-rose-400 mt-1 truncate max-w-xs" title={ev.errorMessage}>
+                          <div
+                            className="text-[10px] font-mono text-rose-400 mt-1 truncate max-w-xs"
+                            title={ev.errorMessage}
+                          >
                             {ev.errorMessage}
                           </div>
                         )}
@@ -217,8 +321,35 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
                           <span className="text-slate-500">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-mono text-slate-400 text-right whitespace-nowrap">
-                        {new Date(ev.uploadedAt).toLocaleString()}
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => verifyMutation.mutate(ev.id)}
+                            disabled={isVerifying}
+                            title="Re-compute SHA-256 on disk and verify integrity"
+                            className="p-1.5 rounded border border-obsidian-800 text-slate-300 hover:border-emerald-500/40 hover:text-emerald-400 disabled:opacity-40 transition-colors"
+                          >
+                            <ShieldCheck className={`w-3.5 h-3.5 ${isVerifying ? 'animate-pulse' : ''}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setProvenanceEvidenceId(ev.id)}
+                            title="Inspect provenance & audit history"
+                            className="p-1.5 rounded border border-obsidian-800 text-slate-300 hover:border-gold-500/40 hover:text-gold-400 transition-colors"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownload(ev)}
+                            disabled={downloadingId === ev.id}
+                            title="Download original untouched artifact"
+                            className="p-1.5 rounded border border-obsidian-800 text-slate-300 hover:border-cyan-500/40 hover:text-cyan-400 disabled:opacity-40 transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -241,6 +372,7 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
             </span>
             <div className="flex items-center space-x-2">
               <button
+                type="button"
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
                 disabled={data.first}
                 className="p-1.5 rounded border border-obsidian-800 hover:border-gold-500/40 disabled:opacity-40"
@@ -248,6 +380,7 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={() => setPage((p) => p + 1)}
                 disabled={data.last}
                 className="p-1.5 rounded border border-obsidian-800 hover:border-gold-500/40 disabled:opacity-40"
@@ -258,6 +391,103 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
           </div>
         )}
       </div>
+
+      {/* Provenance Modal */}
+      {provenanceEvidenceId && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Evidence provenance"
+        >
+          <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl w-full max-w-2xl max-h-[85vh] overflow-y-auto">
+            <div className="px-5 py-4 border-b border-obsidian-800 flex items-center justify-between">
+              <div className="flex items-center space-x-2 font-mono text-xs font-semibold text-gold-400 uppercase tracking-wider">
+                <History className="w-4 h-4" />
+                <span>Evidence Provenance &amp; Audit Trail</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProvenanceEvidenceId(null)}
+                className="text-slate-400 hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 font-mono text-xs">
+              {provenanceLoading ? (
+                <div className="py-8 text-center text-slate-400">Loading provenance…</div>
+              ) : provenanceError || !provenance ? (
+                <div className="py-8 text-center text-rose-400">
+                  Failed to load provenance record.
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-3 bg-obsidian-950/70 border border-obsidian-800 rounded-lg">
+                      <div className="text-[10px] text-slate-400">FILE NAME</div>
+                      <div className="text-slate-100 break-all">{provenance.fileName}</div>
+                    </div>
+                    <div className="p-3 bg-obsidian-950/70 border border-obsidian-800 rounded-lg">
+                      <div className="text-[10px] text-slate-400">UPLOADED BY</div>
+                      <div className="text-cyan-400">@{provenance.uploadedByUsername}</div>
+                    </div>
+                    <div className="p-3 bg-obsidian-950/70 border border-obsidian-800 rounded-lg sm:col-span-2">
+                      <div className="text-[10px] text-slate-400">SHA-256 CHECKSUM</div>
+                      <div className="text-emerald-400 break-all">{provenance.sha256Hash}</div>
+                    </div>
+                    <div className="p-3 bg-obsidian-950/70 border border-obsidian-800 rounded-lg sm:col-span-2">
+                      <div className="text-[10px] text-slate-400">CAS STORAGE PATH</div>
+                      <div className="text-slate-300 break-all">{provenance.storagePath}</div>
+                    </div>
+                    <div className="p-3 bg-obsidian-950/70 border border-obsidian-800 rounded-lg">
+                      <div className="text-[10px] text-slate-400">EXTRACTED EVENTS</div>
+                      <div className="text-slate-100">{provenance.extractedEventCount}</div>
+                    </div>
+                    <div className="p-3 bg-obsidian-950/70 border border-obsidian-800 rounded-lg">
+                      <div className="text-[10px] text-slate-400">UPLOADED AT (UTC)</div>
+                      <div className="text-slate-200">
+                        {new Date(provenance.uploadedAt).toISOString()}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[11px] text-slate-300 font-semibold uppercase tracking-wider">
+                      Recent Audit Entries ({provenance.recentAuditEntries.length})
+                    </div>
+                    {provenance.recentAuditEntries.length > 0 ? (
+                      <div className="space-y-2">
+                        {provenance.recentAuditEntries.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className="p-2.5 bg-obsidian-950/70 border border-obsidian-800 rounded-lg flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="text-gold-400 font-semibold">{entry.action}</span>
+                              <span className="text-slate-400 ml-2">
+                                by {entry.username ? `@${entry.username}` : 'system'}
+                              </span>
+                            </div>
+                            <span className="text-slate-500 whitespace-nowrap">
+                              {new Date(entry.createdAt).toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-slate-400 py-3">
+                        No audit entries recorded for this artifact yet.
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

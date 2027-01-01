@@ -11,6 +11,9 @@ import { ThreatScoreGauge } from '../components/threat/ThreatScoreGauge';
 import { AiAssistantTab } from '../components/ai/AiAssistantTab';
 import { ReportsTab } from '../components/report/ReportsTab';
 import { getThreatSummary } from '../api/threats';
+import { listDirectoryUsers } from '../api/users';
+import { AuditLogsTable } from '../components/audit/AuditLogsTable';
+import { useAuthStore } from '../stores/authStore';
 import {
   addInvestigationMember,
   getInvestigation,
@@ -37,7 +40,9 @@ import {
   Info,
   Layers,
   Network,
+  ScrollText,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   UserPlus,
   Users,
@@ -59,9 +64,13 @@ const ROLE_VALUES: InvestigationMemberRole[] = [
   'LEAD',
 ];
 
-const OverviewTab: React.FC<{ investigation: Investigation }> = ({ investigation }) => {
+const OverviewTab: React.FC<{ investigation: Investigation; canManage: boolean }> = ({
+  investigation,
+  canManage,
+}) => {
   const queryClient = useQueryClient();
   const [userId, setUserId] = useState('');
+  const [userSearch, setUserSearch] = useState('');
   const [roleInCase, setRoleInCase] = useState<InvestigationMemberRole>('INVESTIGATOR');
   const [memberError, setMemberError] = useState<string | null>(null);
 
@@ -69,6 +78,15 @@ const OverviewTab: React.FC<{ investigation: Investigation }> = ({ investigation
     queryKey: ['threat-summary', investigation.id],
     queryFn: () => getThreatSummary(investigation.id),
   });
+
+  const { data: directoryUsers = [], isLoading: directoryLoading } = useQuery({
+    queryKey: ['directory-users', userSearch],
+    queryFn: () => listDirectoryUsers(userSearch),
+    enabled: canManage,
+  });
+
+  const assignedUserIds = new Set((investigation.members ?? []).map((m) => m.userId));
+  const assignableUsers = directoryUsers.filter((u) => !assignedUserIds.has(u.id));
 
   const addMemberMutation = useMutation({
     mutationFn: () =>
@@ -211,7 +229,7 @@ const OverviewTab: React.FC<{ investigation: Investigation }> = ({ investigation
                       </span>
                     </div>
                   </div>
-                  {!isPrimaryLead && (
+                  {canManage && !isPrimaryLead && (
                     <button
                       onClick={() => removeMemberMutation.mutate(member.userId)}
                       disabled={removeMemberMutation.isPending}
@@ -231,45 +249,71 @@ const OverviewTab: React.FC<{ investigation: Investigation }> = ({ investigation
           )}
         </div>
 
-        <form onSubmit={handleAddMember} className="pt-4 border-t border-obsidian-800 space-y-2.5">
-          <div className="text-[11px] font-mono text-slate-400 flex items-center space-x-1.5">
-            <UserPlus className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Assign Member</span>
-          </div>
-
-          {memberError && (
-            <div className="p-2 bg-rose-950/40 border border-rose-800/80 rounded text-[11px] text-rose-300 flex items-start space-x-1.5">
-              <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-              <span>{memberError}</span>
+        {canManage ? (
+          <form onSubmit={handleAddMember} className="pt-4 border-t border-obsidian-800 space-y-2.5">
+            <div className="text-[11px] font-mono text-slate-400 flex items-center space-x-1.5">
+              <UserPlus className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Assign Member</span>
             </div>
-          )}
 
-          <input
-            type="text"
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-            placeholder="User UUID"
-            className="w-full px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-gold-500"
-          />
-          <select
-            value={roleInCase}
-            onChange={(e) => setRoleInCase(e.target.value as InvestigationMemberRole)}
-            className="w-full px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
-          >
-            {ROLE_VALUES.map((r) => (
-              <option key={r} value={r}>
-                {r}
+            {memberError && (
+              <div className="p-2 bg-rose-950/40 border border-rose-800/80 rounded text-[11px] text-rose-300 flex items-start space-x-1.5">
+                <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                <span>{memberError}</span>
+              </div>
+            )}
+
+            <input
+              type="text"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+              placeholder="Filter users by name or handle..."
+              className="w-full px-3 py-1.5 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-gold-500"
+            />
+            <select
+              value={userId}
+              onChange={(e) => setUserId(e.target.value)}
+              aria-label="Select user to assign"
+              className="w-full px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+            >
+              <option value="">
+                {directoryLoading
+                  ? 'Loading users...'
+                  : assignableUsers.length === 0
+                    ? 'No unassigned users found'
+                    : 'Select investigator...'}
               </option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            disabled={addMemberMutation.isPending}
-            className="w-full py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs font-mono uppercase tracking-wider disabled:opacity-50 transition-colors"
-          >
-            {addMemberMutation.isPending ? 'Adding...' : 'Add Member'}
-          </button>
-        </form>
+              {assignableUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.fullName} (@{u.username} · {u.role.replace('ROLE_', '')})
+                </option>
+              ))}
+            </select>
+            <select
+              value={roleInCase}
+              onChange={(e) => setRoleInCase(e.target.value as InvestigationMemberRole)}
+              className="w-full px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+            >
+              {ROLE_VALUES.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              disabled={addMemberMutation.isPending || !userId}
+              className="w-full py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs font-mono uppercase tracking-wider disabled:opacity-50 transition-colors"
+            >
+              {addMemberMutation.isPending ? 'Adding...' : 'Add Member'}
+            </button>
+          </form>
+        ) : (
+          <div className="pt-4 border-t border-obsidian-800 text-[11px] font-mono text-slate-400">
+            Member management requires case <span className="text-gold-400">LEAD</span> or{' '}
+            <span className="text-gold-400">ADMIN</span> role.
+          </div>
+        )}
       </div>
     </div>
   );
@@ -280,6 +324,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore((state) => state.user);
 
   const {
     data: investigation,
@@ -326,6 +371,20 @@ export const InvestigationWorkspacePage: React.FC = () => {
     );
   }
 
+  const myMembership = (investigation.members ?? []).find(
+    (m) => m.userId === currentUser?.id
+  );
+  const canManage =
+    currentUser?.role === 'ROLE_ADMIN' ||
+    investigation.leadInvestigatorId === currentUser?.id ||
+    myMembership?.roleInCase === 'LEAD';
+  const accessLabel =
+    currentUser?.role === 'ROLE_ADMIN'
+      ? 'ADMIN ACCESS'
+      : canManage
+        ? 'CASE LEAD'
+        : myMembership?.roleInCase || 'MEMBER';
+
   const tabs = [
     { label: 'Overview', to: `/investigations/${investigation.id}/overview`, icon: Info },
     { label: 'Evidence', to: `/investigations/${investigation.id}/evidence`, icon: FileSearch },
@@ -336,6 +395,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
     { label: 'Threats', to: `/investigations/${investigation.id}/threats`, icon: ShieldAlert },
     { label: 'AI Assistant', to: `/investigations/${investigation.id}/assistant`, icon: Cpu },
     { label: 'Reports', to: `/investigations/${investigation.id}/reports`, icon: FileText },
+    { label: 'Audit Trail', to: `/investigations/${investigation.id}/audit`, icon: ScrollText },
   ];
 
   return (
@@ -358,6 +418,10 @@ export const InvestigationWorkspacePage: React.FC = () => {
               </span>
               <StatusBadge status={investigation.status} />
               <PriorityBadge priority={investigation.priority} />
+              <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-mono text-cyan-300">
+                <ShieldCheck className="w-3 h-3" />
+                <span>{accessLabel}</span>
+              </span>
             </div>
             <h1 className="text-xl font-bold text-slate-100">{investigation.title}</h1>
           </div>
@@ -369,7 +433,8 @@ export const InvestigationWorkspacePage: React.FC = () => {
               onChange={(e) =>
                 statusMutation.mutate(e.target.value as InvestigationStatus)
               }
-              disabled={statusMutation.isPending}
+              disabled={!canManage || statusMutation.isPending}
+              title={canManage ? 'Update case status' : 'Only case LEAD or ADMIN may change status'}
               className="px-3 py-2 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500 disabled:opacity-50"
             >
               {STATUS_VALUES.map((s) => (
@@ -405,7 +470,10 @@ export const InvestigationWorkspacePage: React.FC = () => {
       {/* Tab Content */}
       <Routes>
         <Route index element={<Navigate to="overview" replace />} />
-        <Route path="overview" element={<OverviewTab investigation={investigation} />} />
+        <Route
+          path="overview"
+          element={<OverviewTab investigation={investigation} canManage={canManage} />}
+        />
         <Route
           path="evidence"
           element={
@@ -449,6 +517,15 @@ export const InvestigationWorkspacePage: React.FC = () => {
         <Route
           path="reports"
           element={<ReportsTab investigationId={investigation.id} />}
+        />
+        <Route
+          path="audit"
+          element={
+            <AuditLogsTable
+              investigationId={investigation.id}
+              title="Case Audit Trail"
+            />
+          }
         />
       </Routes>
     </div>

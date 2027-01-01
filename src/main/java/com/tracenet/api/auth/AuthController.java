@@ -45,6 +45,15 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(
+            @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest servletRequest
+    ) {
+        authService.logout(principal, servletRequest.getRemoteAddr(), servletRequest.getHeader("User-Agent"));
+        return ResponseEntity.ok(ApiResponse.ok(null));
+    }
+
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserDto>> getCurrentUser(
             @AuthenticationPrincipal UserPrincipal principal

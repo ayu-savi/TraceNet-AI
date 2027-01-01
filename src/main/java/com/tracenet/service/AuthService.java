@@ -113,6 +113,23 @@ public class AuthService {
         return new AuthResponse(jwt, tokenProvider.getExpirationMs(), UserDto.fromEntity(user));
     }
 
+    @Transactional
+    public void logout(UserPrincipal principal, String ipAddress, String userAgent) {
+        if (principal == null) {
+            return;
+        }
+        auditLogRepository.save(new AuditLog(
+                principal.getId(),
+                null,
+                "USER_LOGOUT",
+                "USER",
+                principal.getId().toString(),
+                ipAddress,
+                userAgent,
+                serializeDetails(Map.of("username", principal.getUsername()))
+        ));
+    }
+
     @Transactional(readOnly = true)
     public UserDto getCurrentUser(UserPrincipal principal) {
         if (principal == null) {

@@ -2,12 +2,17 @@ package com.tracenet.api.evidence;
 
 import com.tracenet.api.common.ApiResponse;
 import com.tracenet.api.common.PagedResponse;
+import com.tracenet.api.evidence.dto.EvidenceIntegrityResponse;
+import com.tracenet.api.evidence.dto.EvidenceProvenanceResponse;
 import com.tracenet.api.evidence.dto.EvidenceResponse;
 import com.tracenet.api.evidence.dto.ProcessingJobResponse;
 import com.tracenet.auth.UserPrincipal;
 import com.tracenet.domain.evidence.EvidenceFileType;
+import com.tracenet.service.evidence.EvidenceIntegrityService;
 import com.tracenet.service.evidence.EvidenceService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -24,9 +29,11 @@ import java.util.UUID;
 public class EvidenceController {
 
     private final EvidenceService evidenceService;
+    private final EvidenceIntegrityService integrityService;
 
-    public EvidenceController(EvidenceService evidenceService) {
+    public EvidenceController(EvidenceService evidenceService, EvidenceIntegrityService integrityService) {
         this.evidenceService = evidenceService;
+        this.integrityService = integrityService;
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -81,6 +88,57 @@ public class EvidenceController {
             @PathVariable UUID evidenceId
     ) {
         List<ProcessingJobResponse> response = evidenceService.listJobs(investigationId, evidenceId);
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    @PostMapping("/{evidenceId}/verify")
+    @PreAuthorize("@investigationAccessEvaluator.hasAccess(#investigationId, principal)")
+    public ResponseEntity<ApiResponse<EvidenceIntegrityResponse>> verifyIntegrity(
+            @PathVariable UUID investigationId,
+            @PathVariable UUID evidenceId,
+            @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest servletRequest
+    ) {
+        EvidenceIntegrityResponse response = integrityService.verifyIntegrity(
+                investigationId,
+                evidenceId,
+                principal,
+                servletRequest.getRemoteAddr(),
+                servletRequest.getHeader("User-Agent")
+        );
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    @GetMapping("/{evidenceId}/download")
+    @PreAuthorize("@investigationAccessEvaluator.hasAccess(#investigationId, principal)")
+    public ResponseEntity<Resource> downloadEvidence(
+            @PathVariable UUID investigationId,
+            @PathVariable UUID evidenceId,
+            @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest servletRequest
+    ) {
+        EvidenceIntegrityService.DownloadedEvidence downloaded = integrityService.prepareDownload(
+                investigationId,
+                evidenceId,
+                principal,
+                servletRequest.getRemoteAddr(),
+                servletRequest.getHeader("User-Agent")
+        );
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + downloaded.fileName() + "\"")
+                .header("X-Content-SHA256", downloaded.sha256Hash())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(downloaded.resource());
+    }
+
+    @GetMapping("/{evidenceId}/provenance")
+    @PreAuthorize("@investigationAccessEvaluator.hasAccess(#investigationId, principal)")
+    public ResponseEntity<ApiResponse<EvidenceProvenanceResponse>> getProvenance(
+            @PathVariable UUID investigationId,
+            @PathVariable UUID evidenceId
+    ) {
+        EvidenceProvenanceResponse response = integrityService.getProvenance(investigationId, evidenceId);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 }

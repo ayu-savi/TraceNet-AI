@@ -29,6 +29,16 @@ export const Header: React.FC = () => {
   const dbLabel = health?.telemetry?.database || 'Checking DB';
   const profileLabel = health?.profile || 'unknown';
 
+  const handleLogout = async () => {
+    try {
+      await apiClient.post('/auth/logout');
+    } catch {
+      // Clear local session even if backend is unreachable
+    } finally {
+      logout();
+    }
+  };
+
   return (
     <header className="h-16 bg-obsidian-900/90 backdrop-blur border-b border-obsidian-800 px-6 flex items-center justify-between sticky top-0 z-10">
       {/* Live Telemetry Status */}
@@ -75,7 +85,7 @@ export const Header: React.FC = () => {
         )}
 
         <button
-          onClick={logout}
+          onClick={handleLogout}
           title="Sign out"
           className="p-2 text-slate-400 hover:text-rose-400 hover:bg-rose-950/20 rounded-md transition-colors border border-transparent hover:border-rose-900/30"
         >

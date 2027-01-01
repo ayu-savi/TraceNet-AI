@@ -87,6 +87,43 @@ export interface UploadEvidencePayload {
   description?: string;
 }
 
+import { AuditLogEntry } from './audit';
+
+export interface EvidenceIntegrityResponse {
+  evidenceId: string;
+  investigationId: string;
+  fileName: string;
+  status: string;
+  verified: boolean;
+  expectedSha256: string;
+  actualSha256: string | null;
+  fileSizeBytes: number | null;
+  readOnly: boolean;
+  storagePath: string;
+  message: string;
+  verifiedAt: string;
+}
+
+export interface EvidenceProvenanceResponse {
+  evidenceId: string;
+  investigationId: string;
+  fileName: string;
+  fileSizeBytes: number;
+  fileType: EvidenceFileType;
+  mimeType: string | null;
+  sha256Hash: string;
+  storagePath: string;
+  sourceAttribution: string | null;
+  description: string | null;
+  status: EvidenceStatus;
+  uploadedById: string;
+  uploadedByUsername: string;
+  uploadedAt: string;
+  extractedEventCount: number;
+  latestJob: ProcessingJobResponse | null;
+  recentAuditEntries: AuditLogEntry[];
+}
+
 export interface ListEventsParams {
   evidenceId?: string;
   category?: EventCategory;

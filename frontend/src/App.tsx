@@ -9,6 +9,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { InvestigationsPage } from './pages/InvestigationsPage';
 import { InvestigationWorkspacePage } from './pages/InvestigationWorkspacePage';
+import { SettingsPage } from './pages/SettingsPage';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 
 const SessionBootstrap: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -180,14 +181,7 @@ export const App: React.FC = () => {
                       </div>
                     }
                   />
-                  <Route
-                    path="/settings"
-                    element={
-                      <div className="p-8 text-center text-slate-400 font-mono text-sm border border-obsidian-800 rounded-xl bg-obsidian-900">
-                        Settings &amp; Tamper-Evident Audit Logs view.
-                      </div>
-                    }
-                  />
+                  <Route path="/settings" element={<SettingsPage />} />
                   </Routes>
                 </ErrorBoundary>
               </AppShell>

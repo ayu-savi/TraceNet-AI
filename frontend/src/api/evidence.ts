@@ -2,6 +2,8 @@ import { apiClient } from './client';
 import { ApiResponse } from '../types/auth';
 import { PagedResponse } from '../types/investigation';
 import {
+  EvidenceIntegrityResponse,
+  EvidenceProvenanceResponse,
   EvidenceResponse,
   ForensicEventResponse,
   ListEventsParams,
@@ -95,4 +97,36 @@ export async function getEvent(
     `/investigations/${investigationId}/events/${eventId}`
   );
   return unwrap(res.data, 'Failed to load forensic event');
+}
+
+export async function verifyEvidenceIntegrity(
+  investigationId: string,
+  evidenceId: string
+): Promise<EvidenceIntegrityResponse> {
+  const res = await apiClient.post<ApiResponse<EvidenceIntegrityResponse>>(
+    `/investigations/${investigationId}/evidence/${evidenceId}/verify`
+  );
+  return unwrap(res.data, 'Failed to verify evidence integrity');
+}
+
+export async function getEvidenceProvenance(
+  investigationId: string,
+  evidenceId: string
+): Promise<EvidenceProvenanceResponse> {
+  const res = await apiClient.get<ApiResponse<EvidenceProvenanceResponse>>(
+    `/investigations/${investigationId}/evidence/${evidenceId}/provenance`
+  );
+  return unwrap(res.data, 'Failed to load evidence provenance');
+}
+
+export async function downloadEvidenceBlob(
+  investigationId: string,
+  evidenceId: string
+): Promise<{ blob: Blob; sha256Header: string | null }> {
+  const res = await apiClient.get<Blob>(
+    `/investigations/${investigationId}/evidence/${evidenceId}/download`,
+    { responseType: 'blob' }
+  );
+  const sha256Header = (res.headers['x-content-sha256'] as string | undefined) ?? null;
+  return { blob: res.data, sha256Header };
 }
