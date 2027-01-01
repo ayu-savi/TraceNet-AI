@@ -26,6 +26,7 @@ import com.tracenet.domain.report.ReportType;
 import com.tracenet.domain.user.User;
 import com.tracenet.domain.user.UserRepository;
 import com.tracenet.service.ai.AiAssistantService;
+import com.tracenet.service.ai.AiInvestigationIntelligenceService;
 import com.tracenet.service.ai.CitationValidator;
 import com.tracenet.service.analysis.AnalysisService;
 import com.tracenet.service.evidence.EvidenceIngestionWorker;
@@ -34,6 +35,10 @@ import com.tracenet.service.report.ReportGenerationService;
 import com.tracenet.service.storage.CasStorageService;
 import com.tracenet.service.storage.StoredEvidence;
 import com.tracenet.service.threat.ThreatAssessmentService;
+import com.tracenet.service.threatintel.IocExtractionService;
+import com.tracenet.domain.threatintel.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.math.BigDecimal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -120,6 +125,24 @@ public class DemoDataSeeder {
     private final ForensicEventRepository eventRepository;
     private final ForensicEntityRepository entityRepository;
     private final AlertRepository alertRepository;
+
+    private IocExtractionService iocExtractionService;
+    private ThreatIndicatorRepository indicatorRepository;
+    private ThreatIntelEnrichmentRepository enrichmentRepository;
+    private AiInvestigationIntelligenceService aiIntelligenceService;
+
+    @Autowired(required = false)
+    public void setExtendedPhaseServices(
+            IocExtractionService iocExtractionService,
+            ThreatIndicatorRepository indicatorRepository,
+            ThreatIntelEnrichmentRepository enrichmentRepository,
+            AiInvestigationIntelligenceService aiIntelligenceService
+    ) {
+        this.iocExtractionService = iocExtractionService;
+        this.indicatorRepository = indicatorRepository;
+        this.enrichmentRepository = enrichmentRepository;
+        this.aiIntelligenceService = aiIntelligenceService;
+    }
 
     public DemoDataSeeder(
             UserRepository userRepository,
@@ -216,6 +239,10 @@ public class DemoDataSeeder {
 
             var analysis = analysisService.runAnalysisPass(invId, admin.getId(), "127.0.0.1", "DemoDataSeeder");
             var threat = threatAssessmentService.assessInvestigation(invId, admin.getId(), "127.0.0.1", "DemoDataSeeder");
+            seedSyntheticDemoThreatIntel(invId);
+            if (aiIntelligenceService != null) {
+                aiIntelligenceService.generateHypotheses(invId, admin.getId());
+            }
             int aiMessages = seedCase1Conversation(invId, admin.getId());
             var report = reportGenerationService.generateReport(
                     invId, ReportType.EXECUTIVE_SUMMARY,
@@ -252,6 +279,10 @@ public class DemoDataSeeder {
 
             var analysis = analysisService.runAnalysisPass(invId, admin.getId(), "127.0.0.1", "DemoDataSeeder");
             var threat = threatAssessmentService.assessInvestigation(invId, admin.getId(), "127.0.0.1", "DemoDataSeeder");
+            seedSyntheticDemoThreatIntel(invId);
+            if (aiIntelligenceService != null) {
+                aiIntelligenceService.generateHypotheses(invId, admin.getId());
+            }
 
             log.info("DemoDataSeeder created Case 2 ({}): {} events, {} entities, {} relationships, {} alerts (risk={}/100 {}).",
                     created.referenceCode(), analysis.eventsAnalyzed(), analysis.entitiesUpserted(),
@@ -356,6 +387,106 @@ public class DemoDataSeeder {
         ));
 
         return 4;
+    }
+
+    /**
+     * Populates explicitly labeled SYNTHETIC local demo threat intelligence records on
+     * RFC 5737 reserved documentation IPs without making any external network calls.
+     */
+    private void seedSyntheticDemoThreatIntel(UUID invId) {
+        if (iocExtractionService == null || indicatorRepository == null || enrichmentRepository == null) {
+            return;
+        }
+        iocExtractionService.extractForInvestigation(invId);
+        List<ThreatIndicator> indicators = indicatorRepository.findByInvestigationId(invId);
+        Instant now = Instant.now();
+        Instant expires = now.plus(Duration.ofHours(24));
+
+        for (ThreatIndicator ind : indicators) {
+            String val = ind.getNormalizedValue();
+            if ("203.0.113.45".equals(val)) {
+                saveSyntheticEnrichment(invId, ind.getId(), "ABUSEIPDB", "demo-synthetic:abuseipdb:203.0.113.45",
+                        ProviderResponseStatus.SUCCESS, IntelVerdict.MALICIOUS, 88, new BigDecimal("0.88"),
+                        new BigDecimal("0.85"), "[\"synthetic-demo\",\"ssh-brute-force\"]", "[\"ip-abuse\"]", "[]", "[\"T1110\"]",
+                        "{\"syntheticDemoData\":true,\"note\":\"Local demo fixture only — not genuine provider data\"}", now, expires, null);
+                saveSyntheticEnrichment(invId, ind.getId(), "VIRUSTOTAL", "demo-synthetic:vt:203.0.113.45",
+                        ProviderResponseStatus.SUCCESS, IntelVerdict.BENIGN, 0, new BigDecimal("0.72"),
+                        new BigDecimal("0.90"), "[\"synthetic-demo\"]", "[]", "[]", "[]",
+                        "{\"syntheticDemoData\":true,\"note\":\"Conflicting demo fixture illustrating provider disagreement\"}", now, expires, null);
+                ind.setAggregateVerdict(IntelVerdict.CONFLICTING);
+                ind.setAggregateConfidence(new BigDecimal("0.80"));
+                ind.setHasProviderConflict(true);
+                ind.setEnrichmentStatus(EnrichmentStatus.COMPLETED);
+                ind.setLastEnrichedAt(now);
+                indicatorRepository.save(ind);
+            } else if ("198.51.100.77".equals(val)) {
+                saveSyntheticEnrichment(invId, ind.getId(), "URLHAUS", "demo-synthetic:urlhaus:198.51.100.77",
+                        ProviderResponseStatus.SUCCESS, IntelVerdict.MALICIOUS, null, null,
+                        new BigDecimal("0.85"), "[\"synthetic-demo\",\"c2-beacon\"]", "[\"malware-distribution\"]", "[\"demo-beacon\"]", "[\"T1071.001\"]",
+                        "{\"syntheticDemoData\":true,\"note\":\"Local demo fixture only — not genuine provider data\"}", now, expires, null);
+                ind.setAggregateVerdict(IntelVerdict.MALICIOUS);
+                ind.setAggregateConfidence(null);
+                ind.setHasProviderConflict(false);
+                ind.setEnrichmentStatus(EnrichmentStatus.COMPLETED);
+                ind.setLastEnrichedAt(now);
+                indicatorRepository.save(ind);
+            } else if ("192.0.2.120".equals(val)) {
+                saveSyntheticEnrichment(invId, ind.getId(), "ALIENVAULT_OTX", "demo-synthetic:otx:192.0.2.120",
+                        ProviderResponseStatus.NO_DATA, IntelVerdict.NO_INTELLIGENCE, null, null,
+                        new BigDecimal("0.75"), "[\"synthetic-demo\"]", "[]", "[]", "[]",
+                        "{\"syntheticDemoData\":true,\"note\":\"Demonstrates NO_DATA is not a clean/benign verdict\"}", now, expires, null);
+                ind.setAggregateVerdict(IntelVerdict.NO_INTELLIGENCE);
+                ind.setAggregateConfidence(null);
+                ind.setHasProviderConflict(false);
+                ind.setEnrichmentStatus(EnrichmentStatus.COMPLETED);
+                ind.setLastEnrichedAt(now);
+                indicatorRepository.save(ind);
+            }
+        }
+    }
+
+    private void saveSyntheticEnrichment(
+            UUID invId,
+            UUID indicatorId,
+            String provider,
+            String refId,
+            ProviderResponseStatus status,
+            IntelVerdict verdict,
+            Integer repScore,
+            BigDecimal confScore,
+            BigDecimal reliability,
+            String tags,
+            String categories,
+            String families,
+            String mitre,
+            String summary,
+            Instant retrievedAt,
+            Instant expiresAt,
+            String error
+    ) {
+        if (enrichmentRepository.findByIndicatorIdAndProviderName(indicatorId, provider).isPresent()) {
+            return;
+        }
+        ThreatIntelEnrichment e = new ThreatIntelEnrichment();
+        e.setInvestigationId(invId);
+        e.setIndicatorId(indicatorId);
+        e.setProviderName(provider);
+        e.setProviderReferenceId(refId);
+        e.setOriginClassification(IntelligenceOrigin.EXTERNAL_INTELLIGENCE);
+        e.setResponseStatus(status);
+        e.setVerdict(verdict);
+        e.setReputationScore(repScore);
+        e.setConfidenceScore(confScore);
+        e.setSourceReliability(reliability);
+        e.setTags(tags);
+        e.setThreatCategories(categories);
+        e.setMalwareFamilies(families);
+        e.setMitreTechniques(mitre);
+        e.setRawSummary(summary);
+        e.setRetrievedAt(retrievedAt);
+        e.setExpiresAt(expiresAt);
+        e.setErrorMessage(error);
+        enrichmentRepository.save(e);
     }
 
     private String toCitationsJson(List<CitationValidator.VerifiedCitation> citations) {

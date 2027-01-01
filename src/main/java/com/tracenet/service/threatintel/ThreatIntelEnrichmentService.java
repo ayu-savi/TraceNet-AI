@@ -293,6 +293,53 @@ public class ThreatIntelEnrichmentService {
                         cb.like(cb.lower(root.get("rawValue")), pattern)
                 ));
             }
+            if (StringUtils.hasText(providerFilter)) {
+                String targetProvider = providerFilter.trim().toUpperCase(Locale.ROOT);
+                jakarta.persistence.criteria.Subquery<UUID> provSub = query.subquery(UUID.class);
+                jakarta.persistence.criteria.Root<ThreatIntelEnrichment> enrRoot = provSub.from(ThreatIntelEnrichment.class);
+                provSub.select(enrRoot.get("indicatorId"))
+                        .where(
+                                cb.equal(enrRoot.get("indicatorId"), root.get("id")),
+                                cb.equal(cb.upper(enrRoot.get("providerName")), targetProvider)
+                        );
+                predicates.add(cb.exists(provSub));
+            }
+            if (StringUtils.hasText(freshnessFilter)) {
+                String f = freshnessFilter.trim().toUpperCase(Locale.ROOT);
+                Instant cutoffNow = Instant.now();
+                if ("UNENRICHED".equals(f)) {
+                    jakarta.persistence.criteria.Subquery<UUID> anySub = query.subquery(UUID.class);
+                    jakarta.persistence.criteria.Root<ThreatIntelEnrichment> enrRoot = anySub.from(ThreatIntelEnrichment.class);
+                    anySub.select(enrRoot.get("indicatorId"))
+                            .where(cb.equal(enrRoot.get("indicatorId"), root.get("id")));
+                    predicates.add(cb.not(cb.exists(anySub)));
+                } else if ("STALE".equals(f)) {
+                    jakarta.persistence.criteria.Subquery<UUID> staleSub = query.subquery(UUID.class);
+                    jakarta.persistence.criteria.Root<ThreatIntelEnrichment> enrRoot = staleSub.from(ThreatIntelEnrichment.class);
+                    staleSub.select(enrRoot.get("indicatorId"))
+                            .where(
+                                    cb.equal(enrRoot.get("indicatorId"), root.get("id")),
+                                    cb.lessThan(enrRoot.get("expiresAt"), cutoffNow),
+                                    cb.notEqual(enrRoot.get("responseStatus"), ProviderResponseStatus.NOT_CONFIGURED)
+                            );
+                    predicates.add(cb.exists(staleSub));
+                } else if ("FRESH".equals(f)) {
+                    jakarta.persistence.criteria.Subquery<UUID> anySub = query.subquery(UUID.class);
+                    jakarta.persistence.criteria.Root<ThreatIntelEnrichment> anyRoot = anySub.from(ThreatIntelEnrichment.class);
+                    anySub.select(anyRoot.get("indicatorId"))
+                            .where(cb.equal(anyRoot.get("indicatorId"), root.get("id")));
+
+                    jakarta.persistence.criteria.Subquery<UUID> staleSub = query.subquery(UUID.class);
+                    jakarta.persistence.criteria.Root<ThreatIntelEnrichment> staleRoot = staleSub.from(ThreatIntelEnrichment.class);
+                    staleSub.select(staleRoot.get("indicatorId"))
+                            .where(
+                                    cb.equal(staleRoot.get("indicatorId"), root.get("id")),
+                                    cb.lessThan(staleRoot.get("expiresAt"), cutoffNow),
+                                    cb.notEqual(staleRoot.get("responseStatus"), ProviderResponseStatus.NOT_CONFIGURED)
+                            );
+                    predicates.add(cb.and(cb.exists(anySub), cb.not(cb.exists(staleSub))));
+                }
+            }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
@@ -306,12 +353,9 @@ public class ThreatIntelEnrichmentService {
 
         List<IndicatorSummaryDto> mapped = page.getContent().stream()
                 .map(ind -> toSummaryDto(ind, byIndicator.getOrDefault(ind.getId(), List.of()), now))
-                .filter(dto -> matchesProviderAndFreshness(dto, providerFilter, freshnessFilter))
                 .toList();
 
-        boolean postFiltered = StringUtils.hasText(providerFilter) || StringUtils.hasText(freshnessFilter);
-        long total = postFiltered ? mapped.size() : page.getTotalElements();
-        return new PageImpl<>(mapped, pageable, total);
+        return new PageImpl<>(mapped, pageable, page.getTotalElements());
     }
 
     @Transactional(readOnly = true)

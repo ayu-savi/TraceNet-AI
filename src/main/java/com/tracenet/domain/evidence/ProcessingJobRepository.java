@@ -24,6 +24,8 @@ public interface ProcessingJobRepository extends JpaRepository<ProcessingJob, UU
 
     List<ProcessingJob> findByStatus(JobStatus status);
 
+    long countByStatus(JobStatus status);
+
     @Query("""
         SELECT j FROM ProcessingJob j
         WHERE j.status = :status

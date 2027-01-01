@@ -157,6 +157,20 @@ public class InvestigationService {
         Investigation investigation = investigationRepository.findById(investigationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Investigation not found: " + investigationId));
 
+        // Enforce lifecycle integrity: archived cases must be explicitly reopened to OPEN before edits
+        if (investigation.getStatus() == InvestigationStatus.ARCHIVED) {
+            boolean reopening = request.status() == InvestigationStatus.OPEN;
+            boolean hasOtherEdits = StringUtils.hasText(request.title())
+                    || request.description() != null
+                    || request.priority() != null
+                    || request.incidentDate() != null;
+            if (!reopening || hasOtherEdits) {
+                throw new IllegalArgumentException(
+                        "Archived investigations are read-only. Reopen by setting status to OPEN before modifying details."
+                );
+            }
+        }
+
         Map<String, Object> changes = new LinkedHashMap<>();
 
         if (StringUtils.hasText(request.title())) {
