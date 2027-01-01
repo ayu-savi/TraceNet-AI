@@ -18,9 +18,11 @@ import com.tracenet.domain.event.ForensicEventRepository;
 import com.tracenet.domain.evidence.*;
 import com.tracenet.domain.investigation.InvestigationRepository;
 import com.tracenet.service.job.ProcessingJobService;
+import com.tracenet.service.parser.EvidenceFileTypeDetector;
 import com.tracenet.service.storage.CasStorageService;
 import com.tracenet.service.storage.StoredEvidence;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -34,6 +36,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.*;
 
 @Service
@@ -51,6 +56,7 @@ public class EvidenceService {
     private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final EvidenceFileTypeDetector fileTypeDetector;
 
     public EvidenceService(
             InvestigationRepository investigationRepository,
@@ -64,6 +70,25 @@ public class EvidenceService {
             ObjectMapper objectMapper,
             TransactionTemplate transactionTemplate
     ) {
+        this(investigationRepository, evidenceRepository, jobRepository, eventRepository,
+                casStorageService, processingJobService, ingestionWorker, auditLogRepository,
+                objectMapper, transactionTemplate, new EvidenceFileTypeDetector());
+    }
+
+    @Autowired
+    public EvidenceService(
+            InvestigationRepository investigationRepository,
+            EvidenceRepository evidenceRepository,
+            ProcessingJobRepository jobRepository,
+            ForensicEventRepository eventRepository,
+            CasStorageService casStorageService,
+            ProcessingJobService processingJobService,
+            EvidenceIngestionWorker ingestionWorker,
+            AuditLogRepository auditLogRepository,
+            ObjectMapper objectMapper,
+            TransactionTemplate transactionTemplate,
+            EvidenceFileTypeDetector fileTypeDetector
+    ) {
         this.investigationRepository = investigationRepository;
         this.evidenceRepository = evidenceRepository;
         this.jobRepository = jobRepository;
@@ -74,6 +99,7 @@ public class EvidenceService {
         this.auditLogRepository = auditLogRepository;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
+        this.fileTypeDetector = fileTypeDetector;
     }
 
     /**
@@ -100,9 +126,6 @@ public class EvidenceService {
         }
 
         String originalFilename = sanitizeFilename(file.getOriginalFilename());
-        EvidenceFileType fileType = requestedFileType != null
-                ? requestedFileType
-                : detectFileType(originalFilename, file.getContentType());
         String mimeType = StringUtils.hasText(file.getContentType())
                 ? file.getContentType()
                 : "application/octet-stream";
@@ -112,6 +135,18 @@ public class EvidenceService {
             stored = casStorageService.store(is, investigationId);
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to store evidence file in CAS vault", ex);
+        }
+
+        EvidenceFileType fileType;
+        try {
+            if (requestedFileType != null) {
+                fileTypeDetector.validateTextEvidence(stored.finalPath());
+                fileType = requestedFileType;
+            } else {
+                fileType = fileTypeDetector.detect(stored.finalPath(), originalFilename, file.getContentType());
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to inspect uploaded evidence content", ex);
         }
 
         EvidenceResponse response = transactionTemplate.execute(status -> {
@@ -163,14 +198,50 @@ public class EvidenceService {
 
     @Transactional(readOnly = true)
     public PagedResponse<EvidenceResponse> listEvidence(UUID investigationId, int page, int size) {
+        return listEvidence(investigationId, null, null, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<EvidenceResponse> listEvidence(
+            UUID investigationId,
+            EvidenceStatus statusFilter,
+            EvidenceFileType fileTypeFilter,
+            String search,
+            int page,
+            int size
+    ) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "uploadedAt"));
-        Page<Evidence> result = evidenceRepository.findByInvestigationIdOrderByUploadedAtDesc(investigationId, pageable);
+
+        Specification<Evidence> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("investigationId"), investigationId));
+            if (statusFilter != null) {
+                predicates.add(cb.equal(root.get("status"), statusFilter));
+            }
+            if (fileTypeFilter != null) {
+                predicates.add(cb.equal(root.get("fileType"), fileTypeFilter));
+            }
+            if (StringUtils.hasText(search)) {
+                String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.get("fileName")), pattern),
+                        cb.like(cb.lower(root.get("sha256Hash")), pattern),
+                        cb.like(cb.lower(root.get("sourceAttribution")), pattern)
+                ));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        Page<Evidence> result = evidenceRepository.findAll(spec, pageable);
+        List<UUID> pageEvidenceIds = result.getContent().stream().map(Evidence::getId).toList();
 
         Map<UUID, ProcessingJobResponse> latestJobs = new HashMap<>();
-        for (ProcessingJob job : jobRepository.findByInvestigationIdOrderByCreatedAtDesc(investigationId)) {
-            latestJobs.putIfAbsent(job.getEvidenceId(), toJobResponse(job));
+        if (!pageEvidenceIds.isEmpty()) {
+            for (ProcessingJob job : jobRepository.findByEvidenceIdInOrderByCreatedAtDesc(pageEvidenceIds)) {
+                latestJobs.putIfAbsent(job.getEvidenceId(), toJobResponse(job));
+            }
         }
 
         List<EvidenceResponse> items = result.getContent().stream()
@@ -186,6 +257,60 @@ public class EvidenceService {
                 result.isFirst(),
                 result.isLast()
         );
+    }
+
+    public EvidenceResponse retryEvidenceProcessing(
+            UUID investigationId,
+            UUID evidenceId,
+            UserPrincipal principal,
+            String ipAddress,
+            String userAgent
+    ) {
+        EvidenceResponse response = transactionTemplate.execute(tx -> {
+            Evidence evidence = evidenceRepository.findByIdAndInvestigationId(evidenceId, investigationId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Evidence not found: " + evidenceId));
+
+            if (evidence.getStatus() == EvidenceStatus.UPLOADED || evidence.getStatus() == EvidenceStatus.PROCESSING) {
+                throw new DuplicateResourceException("Evidence is already queued or processing");
+            }
+            if (evidence.getStatus() == EvidenceStatus.CORRUPTED_MISSING_PAYLOAD) {
+                throw new IllegalArgumentException("Cannot retry evidence whose physical CAS payload is missing");
+            }
+
+            Path casPath = casStorageService.resolveCasPath(evidence.getSha256Hash());
+            if (!Files.exists(casPath, LinkOption.NOFOLLOW_LINKS)) {
+                evidence.setStatus(EvidenceStatus.CORRUPTED_MISSING_PAYLOAD);
+                evidence.setErrorMessage("Physical CAS blob missing before retry");
+                evidenceRepository.save(evidence);
+                throw new IllegalArgumentException("Cannot retry evidence whose physical CAS payload is missing");
+            }
+
+            evidence.setStatus(EvidenceStatus.UPLOADED);
+            evidence.setErrorMessage(null);
+            evidence = evidenceRepository.save(evidence);
+
+            ProcessingJob job = processingJobService.enqueue(evidence.getId(), investigationId);
+
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("fileName", evidence.getFileName());
+            details.put("jobId", job.getId().toString());
+            details.put("sha256Hash", evidence.getSha256Hash());
+            writeAuditLog(
+                    principal.getId(),
+                    investigationId,
+                    "EVIDENCE_RETRY_REQUESTED",
+                    "EVIDENCE",
+                    evidence.getId().toString(),
+                    ipAddress,
+                    userAgent,
+                    details
+            );
+
+            return toEvidenceResponse(evidence, toJobResponse(job));
+        });
+
+        ingestionWorker.triggerAsync();
+        return response;
     }
 
     @Transactional(readOnly = true)
@@ -284,29 +409,6 @@ public class EvidenceService {
         return name.trim();
     }
 
-    private EvidenceFileType detectFileType(String filename, String contentType) {
-        String lower = filename.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".csv")) {
-            return EvidenceFileType.CSV;
-        }
-        if (lower.endsWith(".json") || lower.endsWith(".ndjson") || lower.endsWith(".jsonl")) {
-            return EvidenceFileType.JSON;
-        }
-        if (lower.contains("auth") || lower.contains("secure")) {
-            return EvidenceFileType.AUTH_LOG;
-        }
-        if (lower.contains("syslog") || lower.endsWith(".syslog")) {
-            return EvidenceFileType.SYSLOG;
-        }
-        if (contentType != null && contentType.contains("json")) {
-            return EvidenceFileType.JSON;
-        }
-        if (contentType != null && contentType.contains("csv")) {
-            return EvidenceFileType.CSV;
-        }
-        return EvidenceFileType.AUTH_LOG;
-    }
-
     private EvidenceResponse toEvidenceResponse(Evidence ev, ProcessingJobResponse latestJob) {
         return new EvidenceResponse(
                 ev.getId(),
@@ -334,6 +436,8 @@ public class EvidenceService {
                 job.getProgressPercent(),
                 job.getRecordsProcessed(),
                 job.getRecordsFailed(),
+                job.getRetryCount(),
+                job.getMaxRetries(),
                 job.getErrorMessage(),
                 job.getStartedAt(),
                 job.getCompletedAt()

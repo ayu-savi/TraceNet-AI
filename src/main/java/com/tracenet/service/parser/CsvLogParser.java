@@ -21,6 +21,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.function.Consumer;
 
 @Component
 public class CsvLogParser implements EvidenceParser {
@@ -59,9 +60,17 @@ public class CsvLogParser implements EvidenceParser {
     }
 
     @Override
-    public List<ParsedEventRecord> parseStream(ParseContext context, InputStream inputStream) throws IOException {
-        List<ParsedEventRecord> events = new ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
+    public ParseStats parseStreaming(
+            ParseContext context,
+            InputStream inputStream,
+            Consumer<ParsedEventRecord> consumer
+    ) throws IOException {
+        long nonBlank = 0;
+        long parsed = 0;
+        long failed = 0;
+        long headerSkipped = 0;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(inputStream, StandardCharsets.UTF_8), 32 * 1024)) {
             String line;
             long lineNumber = 0;
             List<String> headers = null;
@@ -76,15 +85,29 @@ public class CsvLogParser implements EvidenceParser {
                     headers = columns.stream()
                             .map(c -> c.trim().toLowerCase(Locale.ROOT).replace(' ', '_'))
                             .toList();
+                    headerSkipped++;
                     continue;
                 }
                 if (headers == null) {
                     headers = DEFAULT_HEADERS;
                 }
-                parseLineWithHeaders(context, line, lineNumber, headers).ifPresent(events::add);
+                nonBlank++;
+                Optional<ParsedEventRecord> record = parseLineWithHeaders(context, line, lineNumber, headers);
+                if (record.isPresent()) {
+                    parsed++;
+                    consumer.accept(record.get());
+                } else {
+                    failed++;
+                }
+                if (nonBlank == MALFORMED_THRESHOLD_SAMPLE && failed > nonBlank * MALFORMED_MAX_RATIO) {
+                    throw new IllegalArgumentException(
+                            "Malformed record threshold exceeded for " + NAME
+                                    + ": " + failed + "/" + nonBlank + " initial rows failed parsing"
+                    );
+                }
             }
         }
-        return events;
+        return new ParseStats(nonBlank, parsed, failed, headerSkipped);
     }
 
     Optional<ParsedEventRecord> parseLineWithHeaders(

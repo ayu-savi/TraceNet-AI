@@ -4,10 +4,12 @@ import {
   downloadEvidenceBlob,
   getEvidenceProvenance,
   listEvidence,
+  retryEvidence,
   verifyEvidenceIntegrity,
 } from '../../api/evidence';
 import { extractApiErrorMessage } from '../../api/client';
 import {
+  EvidenceFileType,
   EvidenceIntegrityResponse,
   EvidenceResponse,
   EvidenceStatus,
@@ -23,6 +25,8 @@ import {
   FileSearch,
   History,
   RefreshCw,
+  RotateCcw,
+  Search,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -52,6 +56,9 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(0);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'' | EvidenceStatus>('');
+  const [fileTypeFilter, setFileTypeFilter] = useState<'' | EvidenceFileType>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [verifyResults, setVerifyResults] = useState<Record<string, EvidenceIntegrityResponse>>({});
   const [actionError, setActionError] = useState<string | null>(null);
@@ -60,14 +67,33 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
   const pageSize = 20;
 
   const { data, isLoading, isError, isFetching } = useQuery({
-    queryKey: ['evidence', investigationId, page, pageSize],
-    queryFn: () => listEvidence(investigationId, page, pageSize),
+    queryKey: ['evidence', investigationId, { page, pageSize, search, statusFilter, fileTypeFilter }],
+    queryFn: () =>
+      listEvidence(investigationId, {
+        page,
+        size: pageSize,
+        search: search.trim() || undefined,
+        status: statusFilter || undefined,
+        fileType: fileTypeFilter || undefined,
+      }),
     refetchInterval: (query) => {
       const items = query.state.data?.items ?? [];
       const hasInFlight = items.some(
         (ev) => ev.status === 'UPLOADED' || ev.status === 'PROCESSING'
       );
       return hasInFlight ? 2500 : false;
+    },
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: (evidenceId: string) => retryEvidence(investigationId, evidenceId),
+    onSuccess: () => {
+      setActionError(null);
+      queryClient.invalidateQueries({ queryKey: ['evidence', investigationId] });
+      queryClient.invalidateQueries({ queryKey: ['audit-logs', investigationId] });
+    },
+    onError: (err) => {
+      setActionError(extractApiErrorMessage(err, 'Failed to queue evidence retry'));
     },
   });
 
@@ -165,7 +191,7 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
       )}
 
       <div className="bg-obsidian-900 border border-obsidian-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-obsidian-800 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-obsidian-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center space-x-2">
             <FileSearch className="w-4 h-4 text-cyan-400" />
             <h3 className="text-xs font-mono font-semibold text-slate-200 uppercase tracking-wider">
@@ -178,14 +204,61 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => queryClient.invalidateQueries({ queryKey: ['evidence', investigationId] })}
-            className="inline-flex items-center space-x-1.5 text-[11px] font-mono text-slate-400 hover:text-gold-400 transition-colors"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(0);
+                }}
+                placeholder="Search file, hash, source..."
+                aria-label="Search evidence"
+                className="pl-8 pr-3 py-1.5 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-gold-500 w-48"
+              />
+            </div>
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as '' | EvidenceStatus);
+                setPage(0);
+              }}
+              aria-label="Filter evidence by status"
+              className="px-2.5 py-1.5 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+            >
+              <option value="">ALL STATUSES</option>
+              <option value="UPLOADED">UPLOADED</option>
+              <option value="PROCESSING">PROCESSING</option>
+              <option value="ANALYZED">ANALYZED</option>
+              <option value="FAILED">FAILED</option>
+              <option value="CORRUPTED_MISSING_PAYLOAD">MISSING PAYLOAD</option>
+            </select>
+            <select
+              value={fileTypeFilter}
+              onChange={(e) => {
+                setFileTypeFilter(e.target.value as '' | EvidenceFileType);
+                setPage(0);
+              }}
+              aria-label="Filter evidence by file type"
+              className="px-2.5 py-1.5 bg-obsidian-950 border border-obsidian-800 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-gold-500"
+            >
+              <option value="">ALL TYPES</option>
+              <option value="CSV">CSV</option>
+              <option value="JSON">JSON</option>
+              <option value="SYSLOG">SYSLOG</option>
+              <option value="AUTH_LOG">AUTH_LOG</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => queryClient.invalidateQueries({ queryKey: ['evidence', investigationId] })}
+              className="inline-flex items-center space-x-1.5 text-[11px] font-mono text-slate-400 hover:text-gold-400 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -291,6 +364,11 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
                             />
                           </div>
                         )}
+                        {job && job.retryCount > 0 && (
+                          <div className="text-[10px] font-mono text-gold-400 mt-1">
+                            Retry {job.retryCount}/{job.maxRetries}
+                          </div>
+                        )}
                         {ev.errorMessage && (
                           <div
                             className="text-[10px] font-mono text-rose-400 mt-1 truncate max-w-xs"
@@ -323,6 +401,18 @@ export const EvidenceVaultTab: React.FC<EvidenceVaultTabProps> = ({
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center space-x-1">
+                          {ev.status === 'FAILED' && (
+                            <button
+                              type="button"
+                              onClick={() => retryMutation.mutate(ev.id)}
+                              disabled={retryMutation.isPending && retryMutation.variables === ev.id}
+                              title="Retry evidence processing"
+                              aria-label="Retry processing"
+                              className="p-1.5 rounded border border-gold-500/40 bg-gold-500/10 text-gold-400 hover:bg-gold-500/20 disabled:opacity-40 transition-colors"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => verifyMutation.mutate(ev.id)}

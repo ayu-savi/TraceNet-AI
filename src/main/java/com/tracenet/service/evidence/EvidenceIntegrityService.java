@@ -232,6 +232,8 @@ public class EvidenceIntegrityService {
                         job.getProgressPercent(),
                         job.getRecordsProcessed(),
                         job.getRecordsFailed(),
+                        job.getRetryCount(),
+                        job.getMaxRetries(),
                         job.getErrorMessage(),
                         job.getStartedAt(),
                         job.getCompletedAt()

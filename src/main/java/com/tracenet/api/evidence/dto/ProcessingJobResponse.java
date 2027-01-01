@@ -14,6 +14,8 @@ public record ProcessingJobResponse(
         int progressPercent,
         int recordsProcessed,
         int recordsFailed,
+        int retryCount,
+        int maxRetries,
         String errorMessage,
         Instant startedAt,
         Instant completedAt

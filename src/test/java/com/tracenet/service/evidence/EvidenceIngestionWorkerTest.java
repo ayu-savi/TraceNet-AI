@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -104,12 +105,13 @@ class EvidenceIngestionWorkerTest {
 
         when(evidenceRepository.findById(evidenceId)).thenReturn(Optional.of(evidence));
         when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
-        when(eventRepository.existsByEventFingerprint(anyString())).thenReturn(false);
+        when(eventRepository.findExistingFingerprints(anyCollection())).thenReturn(Collections.emptySet());
 
         worker.processJob(job, "worker-test");
 
         ArgumentCaptor<List<ForensicEvent>> batchCaptor = ArgumentCaptor.forClass(List.class);
         verify(eventRepository).saveAll(batchCaptor.capture());
+        verify(eventRepository, never()).existsByEventFingerprint(anyString());
         assertThat(batchCaptor.getValue()).hasSize(2);
         assertThat(evidence.getStatus()).isEqualTo(EvidenceStatus.ANALYZED);
 

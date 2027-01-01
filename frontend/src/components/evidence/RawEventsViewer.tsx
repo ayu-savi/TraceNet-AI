@@ -68,7 +68,7 @@ export const RawEventsViewer: React.FC<RawEventsViewerProps> = ({
 
   const { data: evidencePage } = useQuery({
     queryKey: ['evidence', investigationId, 0, 100],
-    queryFn: () => listEvidence(investigationId, 0, 100),
+    queryFn: () => listEvidence(investigationId, { page: 0, size: 100 }),
   });
 
   const { data, isLoading, isError } = useQuery({

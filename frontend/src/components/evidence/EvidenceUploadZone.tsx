@@ -40,15 +40,22 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isDuplicateError, setIsDuplicateError] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [uploadPercent, setUploadPercent] = useState<number>(0);
+
+  const MAX_BYTES = 500 * 1024 * 1024;
 
   const uploadMutation = useMutation({
     mutationFn: () =>
-      uploadEvidence(investigationId, {
-        file: selectedFile as File,
-        fileType: fileType || undefined,
-        sourceAttribution: sourceAttribution.trim() || undefined,
-        description: description.trim() || undefined,
-      }),
+      uploadEvidence(
+        investigationId,
+        {
+          file: selectedFile as File,
+          fileType: fileType || undefined,
+          sourceAttribution: sourceAttribution.trim() || undefined,
+          description: description.trim() || undefined,
+        },
+        (percent) => setUploadPercent(percent)
+      ),
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['evidence', investigationId] });
       queryClient.invalidateQueries({ queryKey: ['events', investigationId] });
@@ -61,6 +68,7 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
       setDescription('');
       setErrorMsg(null);
       setIsDuplicateError(false);
+      setUploadPercent(0);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
@@ -68,6 +76,7 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
     },
     onError: (err: unknown) => {
       setSuccessMsg(null);
+      setUploadPercent(0);
       if (isAxiosError<ApiResponse<null>>(err)) {
         const status = err.response?.status;
         const apiMessage = err.response?.data?.error?.message;
@@ -117,9 +126,18 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
       setErrorMsg('Select or drop a forensic log file to upload.');
       return;
     }
+    if (selectedFile.size === 0) {
+      setErrorMsg('Selected file is empty (0 bytes). Choose a non-empty evidence file.');
+      return;
+    }
+    if (selectedFile.size > MAX_BYTES) {
+      setErrorMsg('Selected file exceeds the 500 MB per-artifact upload limit.');
+      return;
+    }
     setErrorMsg(null);
     setSuccessMsg(null);
     setIsDuplicateError(false);
+    setUploadPercent(0);
     uploadMutation.mutate();
   };
 
@@ -268,6 +286,21 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
         </div>
       )}
 
+      {uploadMutation.isPending && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px] font-mono text-gold-400">
+            <span>Streaming upload to CAS vault…</span>
+            <span>{uploadPercent}%</span>
+          </div>
+          <div className="w-full h-1.5 bg-obsidian-950 rounded-full overflow-hidden border border-obsidian-800">
+            <div
+              className="h-full bg-gold-500 transition-all duration-150"
+              style={{ width: `${Math.max(4, uploadPercent)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
       <div className="flex justify-end">
         <button
           type="submit"
@@ -275,7 +308,7 @@ export const EvidenceUploadZone: React.FC<EvidenceUploadZoneProps> = ({
           className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-obsidian-950 font-bold text-xs font-mono uppercase tracking-wider disabled:opacity-40 transition-colors"
         >
           <UploadCloud className="w-4 h-4" />
-          <span>{uploadMutation.isPending ? 'Uploading…' : 'Upload to Vault'}</span>
+          <span>{uploadMutation.isPending ? `Uploading ${uploadPercent}%…` : 'Upload to Vault'}</span>
         </button>
       </div>
     </form>

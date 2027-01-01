@@ -23,6 +23,7 @@ public class ProcessingJobService {
 
     private static final Logger log = LoggerFactory.getLogger(ProcessingJobService.class);
     private static final Duration BASE_RETRY_BACKOFF = Duration.ofSeconds(30);
+    private final Object h2ClaimLock = new Object();
 
     private final ProcessingJobRepository jobRepository;
     private final Environment environment;
@@ -77,24 +78,26 @@ public class ProcessingJobService {
             return claimed.stream().findFirst();
         }
 
-        // Portable H2 fallback for local/test profiles
-        Instant now = Instant.now();
-        return jobRepository.findByStatus(JobStatus.PENDING).stream()
-                .filter(j -> j.getRetryAfter() == null || !j.getRetryAfter().isAfter(now))
-                .findFirst()
-                .map(job -> {
-                    job.setStatus(JobStatus.RUNNING);
-                    if (job.getStage() == JobStage.PENDING) {
-                        job.setStage(JobStage.PARSING);
-                    }
-                    job.setLockedBy(workerId);
-                    job.setLockedAt(now);
-                    job.setLastHeartbeatAt(now);
-                    if (job.getStartedAt() == null) {
-                        job.setStartedAt(now);
-                    }
-                    return jobRepository.save(job);
-                });
+        // Portable H2 fallback for local/test profiles (synchronized to prevent double-claiming in-process)
+        synchronized (h2ClaimLock) {
+            Instant now = Instant.now();
+            return jobRepository.findByStatus(JobStatus.PENDING).stream()
+                    .filter(j -> j.getRetryAfter() == null || !j.getRetryAfter().isAfter(now))
+                    .findFirst()
+                    .map(job -> {
+                        job.setStatus(JobStatus.RUNNING);
+                        if (job.getStage() == JobStage.PENDING) {
+                            job.setStage(JobStage.PARSING);
+                        }
+                        job.setLockedBy(workerId);
+                        job.setLockedAt(now);
+                        job.setLastHeartbeatAt(now);
+                        if (job.getStartedAt() == null) {
+                            job.setStartedAt(now);
+                        }
+                        return jobRepository.save(job);
+                    });
+        }
     }
 
     @Transactional
@@ -145,7 +148,7 @@ public class ProcessingJobService {
     }
 
     @Transactional
-    public void failJob(UUID jobId, String errorMessage) {
+    public ProcessingJob failJob(UUID jobId, String errorMessage) {
         ProcessingJob job = jobRepository.findById(jobId)
                 .orElseThrow(() -> new IllegalArgumentException("Processing job not found: " + jobId));
         int nextRetry = job.getRetryCount() + 1;
@@ -158,12 +161,13 @@ public class ProcessingJobService {
             long multiplier = 1L << Math.min(nextRetry - 1, 6);
             Duration backoff = BASE_RETRY_BACKOFF.multipliedBy(multiplier);
             job.setStatus(JobStatus.PENDING);
+            job.setStage(JobStage.PENDING);
             job.setRetryAfter(Instant.now().plus(backoff));
         } else {
             job.setStatus(JobStatus.FAILED);
             job.setCompletedAt(Instant.now());
         }
-        jobRepository.save(job);
+        return jobRepository.save(job);
     }
 
     @Transactional

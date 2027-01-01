@@ -6,6 +6,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,8 @@ public interface ProcessingJobRepository extends JpaRepository<ProcessingJob, UU
     Optional<ProcessingJob> findTopByEvidenceIdOrderByCreatedAtDesc(UUID evidenceId);
 
     List<ProcessingJob> findByEvidenceIdOrderByCreatedAtDesc(UUID evidenceId);
+
+    List<ProcessingJob> findByEvidenceIdInOrderByCreatedAtDesc(Collection<UUID> evidenceIds);
 
     List<ProcessingJob> findByInvestigationIdOrderByCreatedAtDesc(UUID investigationId);
 

@@ -7,6 +7,7 @@ import {
   EvidenceResponse,
   ForensicEventResponse,
   ListEventsParams,
+  ListEvidenceParams,
   ProcessingJobResponse,
   UploadEvidencePayload,
 } from '../types/evidence';
@@ -20,7 +21,8 @@ function unwrap<T>(envelope: ApiResponse<T>, fallbackMessage: string): T {
 
 export async function uploadEvidence(
   investigationId: string,
-  payload: UploadEvidencePayload
+  payload: UploadEvidencePayload,
+  onProgress?: (percent: number) => void
 ): Promise<EvidenceResponse> {
   const formData = new FormData();
   formData.append('file', payload.file);
@@ -41,6 +43,11 @@ export async function uploadEvidence(
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+      onUploadProgress: (event) => {
+        if (onProgress && event.total && event.total > 0) {
+          onProgress(Math.min(100, Math.round((event.loaded * 100) / event.total)));
+        }
+      },
     }
   );
   return unwrap(res.data, 'Failed to upload evidence file');
@@ -48,14 +55,23 @@ export async function uploadEvidence(
 
 export async function listEvidence(
   investigationId: string,
-  page = 0,
-  size = 20
+  params: ListEvidenceParams = {}
 ): Promise<PagedResponse<EvidenceResponse>> {
   const res = await apiClient.get<ApiResponse<PagedResponse<EvidenceResponse>>>(
     `/investigations/${investigationId}/evidence`,
-    { params: { page, size } }
+    { params }
   );
   return unwrap(res.data, 'Failed to load evidence vault');
+}
+
+export async function retryEvidence(
+  investigationId: string,
+  evidenceId: string
+): Promise<EvidenceResponse> {
+  const res = await apiClient.post<ApiResponse<EvidenceResponse>>(
+    `/investigations/${investigationId}/evidence/${evidenceId}/retry`
+  );
+  return unwrap(res.data, 'Failed to retry evidence processing');
 }
 
 export async function getEvidence(

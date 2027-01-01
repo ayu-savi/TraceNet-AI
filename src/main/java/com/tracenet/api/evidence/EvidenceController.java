@@ -8,6 +8,7 @@ import com.tracenet.api.evidence.dto.EvidenceResponse;
 import com.tracenet.api.evidence.dto.ProcessingJobResponse;
 import com.tracenet.auth.UserPrincipal;
 import com.tracenet.domain.evidence.EvidenceFileType;
+import com.tracenet.domain.evidence.EvidenceStatus;
 import com.tracenet.service.evidence.EvidenceIntegrityService;
 import com.tracenet.service.evidence.EvidenceService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -64,11 +65,34 @@ public class EvidenceController {
     @PreAuthorize("@investigationAccessEvaluator.hasAccess(#investigationId, principal)")
     public ResponseEntity<ApiResponse<PagedResponse<EvidenceResponse>>> listEvidence(
             @PathVariable UUID investigationId,
+            @RequestParam(required = false) EvidenceStatus status,
+            @RequestParam(required = false) EvidenceFileType fileType,
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        PagedResponse<EvidenceResponse> response = evidenceService.listEvidence(investigationId, page, size);
+        PagedResponse<EvidenceResponse> response = evidenceService.listEvidence(
+                investigationId, status, fileType, search, page, size
+        );
         return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    @PostMapping("/{evidenceId}/retry")
+    @PreAuthorize("@investigationAccessEvaluator.hasAccess(#investigationId, principal)")
+    public ResponseEntity<ApiResponse<EvidenceResponse>> retryEvidence(
+            @PathVariable UUID investigationId,
+            @PathVariable UUID evidenceId,
+            @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest servletRequest
+    ) {
+        EvidenceResponse response = evidenceService.retryEvidenceProcessing(
+                investigationId,
+                evidenceId,
+                principal,
+                servletRequest.getRemoteAddr(),
+                servletRequest.getHeader("User-Agent")
+        );
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.ok(response));
     }
 
     @GetMapping("/{evidenceId}")

@@ -6,6 +6,7 @@ import com.tracenet.domain.evidence.*;
 import com.tracenet.service.job.ProcessingJobService;
 import com.tracenet.service.parser.EvidenceParser;
 import com.tracenet.service.parser.ParseContext;
+import com.tracenet.service.parser.ParseStats;
 import com.tracenet.service.parser.ParsedEventRecord;
 import com.tracenet.service.parser.ParserRegistry;
 import com.tracenet.service.storage.CasStorageService;
@@ -15,11 +16,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.io.BufferedReader;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -27,12 +26,14 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class EvidenceIngestionWorker {
 
     private static final Logger log = LoggerFactory.getLogger(EvidenceIngestionWorker.class);
-    private static final int BATCH_SIZE = 500;
+    static final int BATCH_SIZE = 500;
     private static final Duration JOB_LEASE_TIMEOUT = Duration.ofMinutes(5);
 
     private final ProcessingJobService processingJobService;
@@ -90,8 +91,8 @@ public class EvidenceIngestionWorker {
         evidence.setErrorMessage(null);
         evidenceRepository.save(evidence);
 
-        int recordsProcessed = 0;
-        int recordsFailed = 0;
+        AtomicInteger recordsProcessed = new AtomicInteger(0);
+        AtomicInteger recordsFailedDuringFlush = new AtomicInteger(0);
 
         try {
             Path casPath = casStorageService.resolveCasPath(evidence.getSha256Hash());
@@ -104,6 +105,7 @@ public class EvidenceIngestionWorker {
                 return;
             }
 
+            long totalBytes = Math.max(1L, Files.size(casPath));
             EvidenceParser parser = parserRegistry.getParser(evidence.getFileType());
             ParseContext context = new ParseContext(
                     evidence.getInvestigationId(),
@@ -111,73 +113,91 @@ public class EvidenceIngestionWorker {
                     evidence.getSha256Hash()
             );
 
-            processingJobService.heartbeat(job.getId(), ownerWorkerId, JobStage.PARSING, 10, 0, 0);
+            processingJobService.heartbeat(job.getId(), ownerWorkerId, JobStage.PARSING, 5, 0, 0);
 
-            int totalNonBlankLines = countNonBlankLines(casPath);
-            List<ParsedEventRecord> parsedRecords;
-            try (InputStream is = Files.newInputStream(casPath, LinkOption.NOFOLLOW_LINKS)) {
-                parsedRecords = parser.parseStream(context, is);
+            List<ParsedEventRecord> buffer = new ArrayList<>(BATCH_SIZE);
+            AtomicLong bytesReadRef = new AtomicLong(0L);
+            ParseStats stats;
+
+            try (InputStream raw = Files.newInputStream(casPath, LinkOption.NOFOLLOW_LINKS);
+                 CountingInputStream counting = new CountingInputStream(raw, bytesReadRef)) {
+                stats = parser.parseStreaming(context, counting, record -> {
+                    buffer.add(record);
+                    if (buffer.size() >= BATCH_SIZE) {
+                        int insertedOrExisting = flushBatch(evidence, buffer);
+                        buffer.clear();
+                        recordsProcessed.addAndGet(insertedOrExisting);
+                        int progress = Math.min(95, 10 + (int) ((bytesReadRef.get() * 85L) / totalBytes));
+                        processingJobService.heartbeat(
+                                job.getId(),
+                                ownerWorkerId,
+                                JobStage.EXTRACTING,
+                                progress,
+                                recordsProcessed.get(),
+                                recordsFailedDuringFlush.get()
+                        );
+                    }
+                });
             }
 
-            int expectedDataLines = evidence.getFileType() == EvidenceFileType.CSV && totalNonBlankLines > 0
-                    ? Math.max(totalNonBlankLines - 1, parsedRecords.size())
-                    : totalNonBlankLines;
-            recordsFailed = Math.max(0, expectedDataLines - parsedRecords.size());
-
-            processingJobService.heartbeat(job.getId(), ownerWorkerId, JobStage.EXTRACTING, 50, 0, recordsFailed);
-
-            List<ForensicEvent> batch = new ArrayList<>(BATCH_SIZE);
-            for (int i = 0; i < parsedRecords.size(); i++) {
-                ParsedEventRecord record = parsedRecords.get(i);
-                if (eventRepository.existsByEventFingerprint(record.eventFingerprint())) {
-                    recordsProcessed++;
-                    continue;
-                }
-                batch.add(toEntity(evidence, record));
-                recordsProcessed++;
-
-                if (batch.size() >= BATCH_SIZE) {
-                    eventRepository.saveAll(new ArrayList<>(batch));
-                    batch.clear();
-                    int progress = parsedRecords.isEmpty() ? 90 : 50 + (int) (((i + 1.0) / parsedRecords.size()) * 45);
-                    processingJobService.heartbeat(
-                            job.getId(), ownerWorkerId, JobStage.EXTRACTING, progress, recordsProcessed, recordsFailed
-                    );
-                }
+            if (!buffer.isEmpty()) {
+                recordsProcessed.addAndGet(flushBatch(evidence, buffer));
+                buffer.clear();
             }
 
-            if (!batch.isEmpty()) {
-                eventRepository.saveAll(batch);
-            }
-
+            int totalFailed = (int) stats.recordsFailed() + recordsFailedDuringFlush.get();
             evidence.setStatus(EvidenceStatus.ANALYZED);
             evidence.setErrorMessage(null);
             evidenceRepository.save(evidence);
 
-            processingJobService.completeJob(job.getId(), ownerWorkerId, recordsProcessed, recordsFailed);
-            log.info("Processed evidence {} ({} records processed, {} skipped/malformed)",
-                    evidence.getId(), recordsProcessed, recordsFailed);
+            processingJobService.completeJob(job.getId(), ownerWorkerId, recordsProcessed.get(), totalFailed);
+            log.info("Processed evidence {} in single pass ({} parsed, {} skipped/malformed, {} header lines)",
+                    evidence.getId(), recordsProcessed.get(), totalFailed, stats.headerLinesSkipped());
         } catch (Exception ex) {
             log.error("Evidence ingestion failed for job {} / evidence {}", job.getId(), evidence.getId(), ex);
-            evidence.setStatus(EvidenceStatus.FAILED);
-            evidence.setErrorMessage(ex.getMessage());
+            ProcessingJob updatedJob = processingJobService.failJob(job.getId(), ex.getMessage());
+            if (updatedJob.getStatus() == JobStatus.PENDING) {
+                evidence.setStatus(EvidenceStatus.UPLOADED);
+                evidence.setErrorMessage("Attempt " + updatedJob.getRetryCount() + "/"
+                        + updatedJob.getMaxRetries() + " failed; queued for retry: " + ex.getMessage());
+            } else {
+                evidence.setStatus(EvidenceStatus.FAILED);
+                evidence.setErrorMessage(ex.getMessage());
+            }
             evidenceRepository.save(evidence);
-            processingJobService.failJob(job.getId(), ex.getMessage());
         }
     }
 
-    private int countNonBlankLines(Path path) throws IOException {
-        int count = 0;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (!line.isBlank()) {
-                    count++;
-                }
+    /**
+     * Bulk-deduplicates a batch against existing event fingerprints in a single SELECT query,
+     * eliminating per-row N+1 existence checks.
+     */
+    private int flushBatch(Evidence evidence, List<ParsedEventRecord> records) {
+        if (records.isEmpty()) {
+            return 0;
+        }
+        List<String> batchFingerprints = records.stream()
+                .map(ParsedEventRecord::eventFingerprint)
+                .toList();
+
+        Set<String> existing = eventRepository.findExistingFingerprints(batchFingerprints);
+        if (existing == null) {
+            existing = Collections.emptySet();
+        }
+        Set<String> seenInBatch = new HashSet<>(records.size() * 2);
+        List<ForensicEvent> toInsert = new ArrayList<>(records.size());
+
+        for (ParsedEventRecord record : records) {
+            String fp = record.eventFingerprint();
+            if (!existing.contains(fp) && seenInBatch.add(fp)) {
+                toInsert.add(toEntity(evidence, record));
             }
         }
-        return count;
+
+        if (!toInsert.isEmpty()) {
+            eventRepository.saveAll(toInsert);
+        }
+        return records.size();
     }
 
     private ForensicEvent toEntity(Evidence evidence, ParsedEventRecord record) {
@@ -211,5 +231,32 @@ public class EvidenceIngestionWorker {
     @PreDestroy
     public void shutdown() {
         executor.shutdownNow();
+    }
+
+    private static final class CountingInputStream extends FilterInputStream {
+        private final AtomicLong counter;
+
+        private CountingInputStream(InputStream in, AtomicLong counter) {
+            super(in);
+            this.counter = counter;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b != -1) {
+                counter.incrementAndGet();
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int count = super.read(b, off, len);
+            if (count > 0) {
+                counter.addAndGet(count);
+            }
+            return count;
+        }
     }
 }

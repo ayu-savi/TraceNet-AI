@@ -38,9 +38,19 @@ export interface ProcessingJobResponse {
   progressPercent: number;
   recordsProcessed: number;
   recordsFailed: number;
+  retryCount: number;
+  maxRetries: number;
   errorMessage: string | null;
   startedAt: string | null;
   completedAt: string | null;
+}
+
+export interface ListEvidenceParams {
+  status?: EvidenceStatus;
+  fileType?: EvidenceFileType;
+  search?: string;
+  page?: number;
+  size?: number;
 }
 
 export interface EvidenceResponse {
