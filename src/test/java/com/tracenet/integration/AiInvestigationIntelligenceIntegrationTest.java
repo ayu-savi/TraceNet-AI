@@ -119,6 +119,13 @@ class AiInvestigationIntelligenceIntegrationTest {
         ind.setLastEnrichedAt(Instant.now());
         indicatorRepository.save(ind);
 
+        ThreatIndicator reservedInd = new ThreatIndicator(invId, IndicatorType.IP_ADDRESS, "203.0.113.45", "203.0.113.45", false, IpScope.RESERVED);
+        reservedInd.setAggregateVerdict(IntelVerdict.CONFLICTING);
+        reservedInd.setHasProviderConflict(true);
+        reservedInd.setEnrichmentStatus(EnrichmentStatus.COMPLETED);
+        reservedInd.setLastEnrichedAt(Instant.now());
+        indicatorRepository.save(reservedInd);
+
         // 2. Provider status returns no secrets
         MvcResult statusRes = mockMvc.perform(get("/api/v1/investigations/" + invId + "/assistant/status")
                         .header("Authorization", "Bearer " + ownerToken))
@@ -127,12 +134,17 @@ class AiInvestigationIntelligenceIntegrationTest {
         assertThat(statusRes.getResponse().getContentAsString()).doesNotContain("apiKey");
 
         // 3. Summary separates OBSERVED, EXTERNAL_INTELLIGENCE, and ANALYTICAL_INFERENCE
-        mockMvc.perform(get("/api/v1/investigations/" + invId + "/assistant/summary")
+        // and accurately labels non-public/reserved indicators instead of calling them public
+        MvcResult summaryRes = mockMvc.perform(get("/api/v1/investigations/" + invId + "/assistant/summary")
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.observedFindings[0].epistemicClassification").value("OBSERVED"))
                 .andExpect(jsonPath("$.data.externalIntelligenceFindings[0].epistemicClassification").value("EXTERNAL_INTELLIGENCE"))
-                .andExpect(jsonPath("$.data.analyticalInferences[0].epistemicClassification").value("ANALYTICAL_INFERENCE"));
+                .andExpect(jsonPath("$.data.analyticalInferences[0].epistemicClassification").value("ANALYTICAL_INFERENCE"))
+                .andReturn();
+        assertThat(summaryRes.getResponse().getContentAsString())
+                .contains("non-public indicator (RESERVED)")
+                .doesNotContain("flagged this public indicator as CONFLICTING");
 
         // 4. Narrative does not invent stages when no multi-step path exists
         mockMvc.perform(get("/api/v1/investigations/" + invId + "/assistant/narrative")
@@ -141,18 +153,25 @@ class AiInvestigationIntelligenceIntegrationTest {
                 .andExpect(jsonPath("$.data.overallCompleteness").value("UNCERTAIN"))
                 .andExpect(jsonPath("$.data.hasGapsOrUncertainties").value(true));
 
-        // 5. Recommendations reference concrete active signals
-        mockMvc.perform(get("/api/v1/investigations/" + invId + "/assistant/recommendations")
+        // 5. Recommendations reference concrete active signals and preserve non-public indicator scope
+        MvcResult recRes = mockMvc.perform(get("/api/v1/investigations/" + invId + "/assistant/recommendations")
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].targetModule").value("threats"));
+                .andExpect(jsonPath("$.data[*].targetModule").value(org.hamcrest.Matchers.hasItems("threat-intel", "threats")))
+                .andReturn();
+        assertThat(recRes.getResponse().getContentAsString())
+                .contains("non-public indicator (RESERVED)")
+                .doesNotContain("for this public indicator.");
 
         // 6. Generate hypotheses (idempotent) + analyst review
         MvcResult hypGen = mockMvc.perform(post("/api/v1/investigations/" + invId + "/assistant/hypotheses/generate")
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.generatedCount").value(2))
+                .andExpect(jsonPath("$.data.generatedCount").value(3))
                 .andReturn();
+        assertThat(hypGen.getResponse().getContentAsString())
+                .contains("Non-public indicator (RESERVED) 203.0.113.45")
+                .doesNotContain("Public indicator 203.0.113.45");
         JsonNode hyps = objectMapper.readTree(hypGen.getResponse().getContentAsString()).path("data").path("hypotheses");
         String firstHypId = hyps.get(0).path("id").asText();
         assertThat(hyps.get(0).path("status").asText()).isEqualTo("UNVERIFIED");

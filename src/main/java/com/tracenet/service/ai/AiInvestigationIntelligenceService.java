@@ -128,7 +128,7 @@ public class AiInvestigationIntelligenceService {
                     "EXT-" + extIdx++,
                     ind.getIndicatorType() + " " + ind.getNormalizedValue() + " (" + ind.getAggregateVerdict() + ")",
                     "External threat intelligence (" + (provList.isEmpty() ? "providers" : provList)
-                            + ") flagged this public indicator as " + ind.getAggregateVerdict()
+                            + ") flagged this " + indicatorScopeLabel(ind) + " as " + ind.getAggregateVerdict()
                             + ". External reputation alone does not confirm local compromise.",
                     EpistemicClassification.EXTERNAL_INTELLIGENCE,
                     List.of(indicatorRef(ind, provList)),
@@ -408,7 +408,7 @@ public class AiInvestigationIntelligenceService {
             String provs = enrs.stream().map(ThreatIntelEnrichment::getProviderName).distinct().collect(Collectors.joining(", "));
             tryCreateHypothesis(created, existingTitles, investigationId,
                     title,
-                    "Public indicator " + ind.getNormalizedValue() + " has external verdict " + ind.getAggregateVerdict()
+                    capitalize(indicatorScopeLabel(ind)) + " " + ind.getNormalizedValue() + " has external verdict " + ind.getAggregateVerdict()
                             + (ind.isHasProviderConflict() ? " with conflicting provider signals." : "."),
                     "External threat intelligence indicates historical reputation risk, not confirmed local payload execution or C2.",
                     List.of(indicatorRef(ind, provs)),
@@ -507,7 +507,7 @@ public class AiInvestigationIntelligenceService {
             recs.add(new AiRecommendationDto(
                     "REC-" + idx++,
                     "Reconcile conflicting threat intel for " + ind.getNormalizedValue(),
-                    "External providers returned disagreeing verdicts for this public indicator.",
+                    "External providers returned disagreeing verdicts for this " + indicatorScopeLabel(ind) + ".",
                     "Prevents false-positive escalation or premature dismissal of an indicator.",
                     "HIGH",
                     "Establishes defensible attribution before reporting.",
@@ -668,6 +668,21 @@ public class AiInvestigationIntelligenceService {
     private StructuredCitationDto alertRef(Alert a) {
         return new StructuredCitationDto("alert", a.getId().toString(), a.getTitle(),
                 EpistemicClassification.ANALYTICAL_INFERENCE, null, null, a.getCreatedAt(), false);
+    }
+
+    private String indicatorScopeLabel(ThreatIndicator ind) {
+        if (ind.isPublicRoutable()) {
+            return "public indicator";
+        }
+        String scope = ind.getIpScope() != null ? ind.getIpScope().name() : "NON_PUBLIC";
+        return "non-public indicator (" + scope + ")";
+    }
+
+    private String capitalize(String value) {
+        if (value == null || value.isEmpty()) {
+            return "";
+        }
+        return Character.toUpperCase(value.charAt(0)) + value.substring(1);
     }
 
     private StructuredCitationDto indicatorRef(ThreatIndicator ind, String provider) {
