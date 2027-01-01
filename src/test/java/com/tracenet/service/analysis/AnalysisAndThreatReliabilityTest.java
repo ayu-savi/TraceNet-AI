@@ -195,7 +195,7 @@ class AnalysisAndThreatReliabilityTest {
                 entityRepository, alertRepository, new MitreAttackMapper(), mapper
         );
         ThreatAssessmentService service = new ThreatAssessmentService(
-                investigationRepository, alertRepository, entityRepository, engine, auditLogRepository, mapper
+                investigationRepository, alertRepository, entityRepository, eventRepository, engine, auditLogRepository, mapper
         );
 
         Alert authAlert = new Alert();

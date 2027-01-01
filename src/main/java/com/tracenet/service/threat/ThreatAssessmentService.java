@@ -1,9 +1,11 @@
 package com.tracenet.service.threat;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tracenet.api.common.PagedResponse;
 import com.tracenet.api.common.ResourceNotFoundException;
+import com.tracenet.api.event.dto.ForensicEventResponse;
 import com.tracenet.api.threat.dto.*;
 import com.tracenet.domain.alert.Alert;
 import com.tracenet.domain.alert.AlertRepository;
@@ -13,6 +15,8 @@ import com.tracenet.domain.audit.AuditLog;
 import com.tracenet.domain.audit.AuditLogRepository;
 import com.tracenet.domain.entity.ForensicEntity;
 import com.tracenet.domain.entity.ForensicEntityRepository;
+import com.tracenet.domain.event.ForensicEvent;
+import com.tracenet.domain.event.ForensicEventRepository;
 import com.tracenet.domain.investigation.InvestigationRepository;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
@@ -35,6 +39,7 @@ public class ThreatAssessmentService {
     private final InvestigationRepository investigationRepository;
     private final AlertRepository alertRepository;
     private final ForensicEntityRepository entityRepository;
+    private final ForensicEventRepository eventRepository;
     private final RiskAssessmentEngine riskEngine;
     private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper;
@@ -43,6 +48,7 @@ public class ThreatAssessmentService {
             InvestigationRepository investigationRepository,
             AlertRepository alertRepository,
             ForensicEntityRepository entityRepository,
+            ForensicEventRepository eventRepository,
             RiskAssessmentEngine riskEngine,
             AuditLogRepository auditLogRepository,
             ObjectMapper objectMapper
@@ -50,6 +56,7 @@ public class ThreatAssessmentService {
         this.investigationRepository = investigationRepository;
         this.alertRepository = alertRepository;
         this.entityRepository = entityRepository;
+        this.eventRepository = eventRepository;
         this.riskEngine = riskEngine;
         this.auditLogRepository = auditLogRepository;
         this.objectMapper = objectMapper;
@@ -148,6 +155,9 @@ public class ThreatAssessmentService {
 
     @Transactional(readOnly = true)
     public MitreSummaryResponse getMitreSummary(UUID investigationId) {
+        if (!investigationRepository.existsById(investigationId)) {
+            throw new ResourceNotFoundException("Investigation not found: " + investigationId);
+        }
         List<Alert> alerts = alertRepository.findByInvestigationIdOrderByRiskScoreDescCreatedAtDesc(investigationId)
                 .stream()
                 .filter(a -> a.getStatus() != AlertStatus.DISMISSED && a.getMitreTechniqueId() != null)
@@ -206,6 +216,9 @@ public class ThreatAssessmentService {
             int page,
             int size
     ) {
+        if (!investigationRepository.existsById(investigationId)) {
+            throw new ResourceNotFoundException("Investigation not found: " + investigationId);
+        }
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
         Pageable pageable = PageRequest.of(
@@ -249,6 +262,66 @@ public class ThreatAssessmentService {
         Alert alert = alertRepository.findByIdAndInvestigationId(alertId, investigationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found: " + alertId));
         return mapWithEntityLabels(List.of(alert)).get(0);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ForensicEventResponse> getAlertEvidence(UUID investigationId, UUID alertId) {
+        Alert alert = alertRepository.findByIdAndInvestigationId(alertId, investigationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Alert not found: " + alertId));
+
+        String rawIds = alert.getSupportingEventIds();
+        if (!StringUtils.hasText(rawIds)) {
+            return List.of();
+        }
+
+        Set<UUID> eventIds = new LinkedHashSet<>();
+        try {
+            JsonNode arrayNode = objectMapper.readTree(rawIds);
+            if (arrayNode != null && arrayNode.isArray()) {
+                for (JsonNode item : arrayNode) {
+                    if (item.isTextual()) {
+                        try {
+                            eventIds.add(UUID.fromString(item.asText()));
+                        } catch (IllegalArgumentException ignored) {
+                            // Ignore malformed UUID entries safely
+                        }
+                    }
+                }
+            }
+        } catch (JsonProcessingException ignored) {
+            return List.of();
+        }
+
+        if (eventIds.isEmpty()) {
+            return List.of();
+        }
+
+        return eventRepository.findAllById(eventIds).stream()
+                .filter(ev -> investigationId.equals(ev.getInvestigationId()))
+                .sorted(Comparator.comparing(ForensicEvent::getTimestampUtc, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparingLong(ForensicEvent::getRawRecordNumber)
+                        .thenComparing(ForensicEvent::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(ev -> new ForensicEventResponse(
+                        ev.getId(),
+                        ev.getEvidenceId(),
+                        ev.getTimestampUtc(),
+                        ev.getEventType(),
+                        ev.getCategory(),
+                        ev.getSeverity(),
+                        ev.getOutcome(),
+                        ev.getSourceIp(),
+                        ev.getDestinationIp(),
+                        ev.getUsername(),
+                        ev.getHostname(),
+                        ev.getDomain(),
+                        ev.getAction(),
+                        ev.getParserName(),
+                        ev.getRawRecordNumber(),
+                        ev.getEventFingerprint(),
+                        ev.getRawPayload(),
+                        ev.getParsedAttributes()
+                ))
+                .toList();
     }
 
     @Transactional

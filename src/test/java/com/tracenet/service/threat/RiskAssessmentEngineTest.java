@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tracenet.domain.alert.Alert;
 import com.tracenet.domain.alert.AlertRepository;
 import com.tracenet.domain.alert.AlertSeverity;
+import com.tracenet.domain.alert.AlertStatus;
 import com.tracenet.domain.entity.EntityType;
 import com.tracenet.domain.entity.ForensicEntity;
 import com.tracenet.domain.entity.ForensicEntityRepository;
@@ -141,6 +142,65 @@ class RiskAssessmentEngineTest {
         // Distinct observation groups must be 1 (not 2) because of the observation group link
         assertThat(bruteAlert.getScoreBreakdown()).contains("\"distinctObservationGroups\":1");
         assertThat(bruteAlert.getMitreTechniqueId()).isEqualTo("T1110");
+    }
+
+    @Test
+    @DisplayName("Should reject 4-node causal pivot bonus when 4th node only comes from unrelated R-NET-001")
+    void shouldNotAwardPivotBonusFromUnrelatedNetNode() {
+        ForensicEntity attacker = makeEntity(EntityType.IP_ADDRESS, "203.0.113.5");
+        ForensicEntity bastion = makeEntity(EntityType.HOSTNAME, "bastion-01");
+        ForensicEntity target = makeEntity(EntityType.IP_ADDRESS, "10.0.5.20");
+        ForensicEntity unrelatedDomain = makeEntity(EntityType.DOMAIN, "cdn.example.net");
+
+        EntityRelationship brute = makeRel(attacker, bastion, RelationshipType.BRUTE_FORCE_TARGET, "R-AUTH-001");
+        EntityRelationship pivot = makeRel(attacker, target, RelationshipType.PIVOTED_TO, "R-PIVOT-001");
+        EntityRelationship net = makeRel(attacker, unrelatedDomain, RelationshipType.QUERIED_DOMAIN, "R-NET-001");
+
+        when(relationshipRepository.findByInvestigationIdOrderByWeightDesc(invId))
+                .thenReturn(List.of(brute, pivot, net));
+        when(entityRepository.findByInvestigationIdOrderByRiskScoreDescOccurrenceCountDesc(invId))
+                .thenReturn(List.of(attacker, bastion, target, unrelatedDomain));
+        when(observationGroupRepository.findByInvestigationId(invId)).thenReturn(List.of());
+        when(relationshipEvidenceRepository.findByRelationshipIdIn(any())).thenReturn(List.of());
+
+        RiskAssessmentEngine.AssessmentResult result = engine.assess(invId);
+
+        assertThat(result.causalPivotBonusCount()).isZero();
+        Alert pivotAlert = savedAlerts.stream()
+                .filter(a -> "R-PIVOT-001".equals(a.getRuleCode()))
+                .findFirst().orElseThrow();
+        assertThat(pivotAlert.getScoreBreakdown()).contains("\"causalPivotBonus\":0.0");
+    }
+
+    @Test
+    @DisplayName("Should exclude DISMISSED alerts from case score and preserve DISMISSED status on re-assessment")
+    void shouldExcludeDismissedAlertsFromAssessScore() {
+        ForensicEntity attacker = makeEntity(EntityType.IP_ADDRESS, "203.0.113.5");
+        ForensicEntity bastion = makeEntity(EntityType.HOSTNAME, "bastion-01");
+        EntityRelationship brute = makeRel(attacker, bastion, RelationshipType.BRUTE_FORCE_TARGET, "R-AUTH-001");
+
+        Alert dismissed = new Alert();
+        dismissed.setId(UUID.randomUUID());
+        dismissed.setInvestigationId(invId);
+        dismissed.setRuleCode("R-AUTH-001");
+        dismissed.setPrimaryEntityId(attacker.getId());
+        dismissed.setStatus(AlertStatus.DISMISSED);
+
+        when(relationshipRepository.findByInvestigationIdOrderByWeightDesc(invId)).thenReturn(List.of(brute));
+        when(entityRepository.findByInvestigationIdOrderByRiskScoreDescOccurrenceCountDesc(invId))
+                .thenReturn(List.of(attacker, bastion));
+        when(observationGroupRepository.findByInvestigationId(invId)).thenReturn(List.of());
+        when(relationshipEvidenceRepository.findByRelationshipIdIn(any())).thenReturn(List.of());
+        when(alertRepository.findByInvestigationIdAndRuleCodeAndPrimaryEntityId(invId, "R-AUTH-001", attacker.getId()))
+                .thenReturn(Optional.of(dismissed));
+
+        RiskAssessmentEngine.AssessmentResult result = engine.assess(invId);
+
+        assertThat(result.investigationRiskScore()).isZero();
+        assertThat(result.overallSeverity()).isEqualTo(AlertSeverity.LOW);
+        assertThat(result.causalPivotBonusCount()).isZero();
+        assertThat(savedAlerts).hasSize(1);
+        assertThat(savedAlerts.get(0).getStatus()).isEqualTo(AlertStatus.DISMISSED);
     }
 
     private ForensicEntity makeEntity(EntityType type, String value) {

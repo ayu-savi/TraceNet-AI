@@ -2,6 +2,7 @@ package com.tracenet.api.threat;
 
 import com.tracenet.api.common.ApiResponse;
 import com.tracenet.api.common.PagedResponse;
+import com.tracenet.api.event.dto.ForensicEventResponse;
 import com.tracenet.api.threat.dto.*;
 import com.tracenet.auth.UserPrincipal;
 import com.tracenet.domain.alert.AlertSeverity;
@@ -14,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -82,6 +84,15 @@ public class ThreatController {
             @PathVariable UUID alertId
     ) {
         return ResponseEntity.ok(ApiResponse.ok(threatService.getAlert(investigationId, alertId)));
+    }
+
+    @GetMapping("/alerts/{alertId}/evidence")
+    @PreAuthorize("@investigationAccessEvaluator.hasAccess(#investigationId, principal)")
+    public ResponseEntity<ApiResponse<List<ForensicEventResponse>>> getAlertEvidence(
+            @PathVariable UUID investigationId,
+            @PathVariable UUID alertId
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(threatService.getAlertEvidence(investigationId, alertId)));
     }
 
     @PatchMapping("/alerts/{alertId}/triage")

@@ -134,6 +134,7 @@ public class RiskAssessmentEngine {
         Map<UUID, Set<String>> rulesBySource = new HashMap<>();
         Map<UUID, Set<UUID>> chainNodesBySource = new HashMap<>();
         Map<UUID, Double> rawIncidentScores = new HashMap<>();
+        Set<UUID> activePivotSources = new HashSet<>();
         Map<UUID, Integer> entityScores = new HashMap<>();
         Map<UUID, Set<UUID>> pivotTargetsByNode = new HashMap<>();
 
@@ -172,13 +173,20 @@ public class RiskAssessmentEngine {
             double contribution = calculateRuleContribution(ruleCode, distinctCount);
             RuleParameters params = RULE_PARAMS.getOrDefault(ruleCode, DEFAULT_PARAMS);
 
+            // Only causal auth/pivot rules contribute nodes to the 4-node pivot chain
+            // (unrelated R-NET-001 lookups must not inflate pivot bonus eligibility).
+            boolean isCausalRule = "R-AUTH-001".equals(ruleCode)
+                    || "R-AUTH-002".equals(ruleCode)
+                    || "R-PIVOT-001".equals(ruleCode);
             rulesBySource.computeIfAbsent(primaryEntityId, k -> new HashSet<>()).add(ruleCode);
-            Set<UUID> chainNodes = chainNodesBySource.computeIfAbsent(primaryEntityId, k -> new HashSet<>());
-            chainNodes.add(rel.getSourceEntityId());
-            chainNodes.add(rel.getTargetEntityId());
-            if (pivotTargetsByNode.containsKey(rel.getTargetEntityId())) {
-                chainNodes.addAll(pivotTargetsByNode.get(rel.getTargetEntityId()));
-                rulesBySource.get(primaryEntityId).add("R-PIVOT-001");
+            if (isCausalRule) {
+                Set<UUID> chainNodes = chainNodesBySource.computeIfAbsent(primaryEntityId, k -> new HashSet<>());
+                chainNodes.add(rel.getSourceEntityId());
+                chainNodes.add(rel.getTargetEntityId());
+                if (pivotTargetsByNode.containsKey(rel.getTargetEntityId())) {
+                    chainNodes.addAll(pivotTargetsByNode.get(rel.getTargetEntityId()));
+                    rulesBySource.get(primaryEntityId).add("R-PIVOT-001");
+                }
             }
 
             computations.add(new RelComputation(
@@ -228,21 +236,27 @@ public class RiskAssessmentEngine {
             alert.setMitreTechniqueName(mitre.techniqueName());
             alert.setSupportingEventIds(toJson(comp.supportingEventIds().stream().map(UUID::toString).toList()));
             alert.setScoreBreakdown(toJson(breakdown));
-            alertRepository.save(alert);
+            alert = alertRepository.save(alert);
             alertsTouched++;
 
-            rawIncidentScores.merge(comp.primaryEntityId(), comp.contribution(), Double::sum);
-            entityScores.merge(comp.rel().getSourceEntityId(), alertScore, Math::max);
-            entityScores.merge(comp.rel().getTargetEntityId(), Math.max(0, alertScore - 10), Math::max);
+            // Keep assessment case score strictly aligned with getSummary(): exclude analyst-DISMISSED alerts
+            if (alert.getStatus() != AlertStatus.DISMISSED) {
+                rawIncidentScores.merge(comp.primaryEntityId(), comp.contribution(), Double::sum);
+                if (eligibleForPivotBonus) {
+                    activePivotSources.add(comp.primaryEntityId());
+                }
+                entityScores.merge(comp.rel().getSourceEntityId(), alertScore, Math::max);
+                entityScores.merge(comp.rel().getTargetEntityId(), Math.max(0, alertScore - 10), Math::max);
+            }
         }
 
-        // Apply strict 4-node causal pivot bonus at the incident level
+        // Apply strict 4-node causal pivot bonus at the incident level (matching non-dismissed alerts)
         int pivotBonusCount = 0;
         List<Double> finalIncidentScores = new ArrayList<>();
         for (Map.Entry<UUID, Double> entry : rawIncidentScores.entrySet()) {
             UUID sourceId = entry.getKey();
             double baseTotal = entry.getValue();
-            boolean hasPivotChain = hasCausalPivotChain(sourceId, rulesBySource, chainNodesBySource);
+            boolean hasPivotChain = activePivotSources.contains(sourceId);
             double bonus = hasPivotChain ? CAUSAL_PIVOT_BONUS : 0.0;
             if (hasPivotChain) {
                 pivotBonusCount++;
