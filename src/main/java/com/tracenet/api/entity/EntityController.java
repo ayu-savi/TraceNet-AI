@@ -4,6 +4,7 @@ import com.tracenet.api.common.ApiResponse;
 import com.tracenet.api.common.PagedResponse;
 import com.tracenet.api.entity.dto.AnalysisSummaryResponse;
 import com.tracenet.api.entity.dto.EntityResponse;
+import com.tracenet.api.entity.dto.ObservationGroupResponse;
 import com.tracenet.api.entity.dto.RelationshipResponse;
 import com.tracenet.auth.UserPrincipal;
 import com.tracenet.domain.entity.EntityType;
@@ -15,6 +16,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -80,6 +82,15 @@ public class EntityController {
         PagedResponse<RelationshipResponse> response = analysisService.listRelationships(
                 investigationId, relationshipType, ruleCode, page, size
         );
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    @GetMapping("/observation-groups")
+    @PreAuthorize("@investigationAccessEvaluator.hasAccess(#investigationId, principal)")
+    public ResponseEntity<ApiResponse<List<ObservationGroupResponse>>> listObservationGroups(
+            @PathVariable UUID investigationId
+    ) {
+        List<ObservationGroupResponse> response = analysisService.listObservationGroups(investigationId);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 }

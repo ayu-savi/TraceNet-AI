@@ -55,9 +55,33 @@ public class EventObservationGroupService {
             if (bucket.size() < 2) {
                 continue;
             }
+            // Pre-identify every event that participates in an ambiguous cross-sensor window (>1 candidate)
+            Set<UUID> ambiguousIds = new HashSet<>();
+            for (int i = 0; i < bucket.size(); i++) {
+                ForensicEvent current = bucket.get(i);
+                int matchCount = 0;
+                for (int j = 0; j < bucket.size(); j++) {
+                    if (i == j) {
+                        continue;
+                    }
+                    ForensicEvent other = bucket.get(j);
+                    if (other.getEvidenceId().equals(current.getEvidenceId())) {
+                        continue;
+                    }
+                    Duration delta = Duration.between(current.getTimestampUtc(), other.getTimestampUtc()).abs();
+                    if (delta.compareTo(MATCH_WINDOW) <= 0) {
+                        matchCount++;
+                        if (matchCount > 1) {
+                            ambiguousIds.add(current.getId());
+                            break;
+                        }
+                    }
+                }
+            }
+
             for (int i = 0; i < bucket.size(); i++) {
                 ForensicEvent canonical = bucket.get(i);
-                if (alreadyGrouped.contains(canonical.getId())) {
+                if (alreadyGrouped.contains(canonical.getId()) || ambiguousIds.contains(canonical.getId())) {
                     continue;
                 }
                 List<ForensicEvent> candidates = new ArrayList<>();
@@ -66,7 +90,7 @@ public class EventObservationGroupService {
                     if (other.getEvidenceId().equals(canonical.getEvidenceId())) {
                         continue;
                     }
-                    if (alreadyGrouped.contains(other.getId())) {
+                    if (alreadyGrouped.contains(other.getId()) || ambiguousIds.contains(other.getId())) {
                         continue;
                     }
                     Duration delta = Duration.between(canonical.getTimestampUtc(), other.getTimestampUtc()).abs();
@@ -98,17 +122,23 @@ public class EventObservationGroupService {
         return created;
     }
 
+    public List<EventObservationGroup> findByInvestigationId(UUID investigationId) {
+        return groupRepository.findByInvestigationId(investigationId);
+    }
+
     private boolean hasMandatoryQuad(ForensicEvent event) {
         return event.getSourceIp() != null && !event.getSourceIp().isBlank()
                 && event.getDestinationIp() != null && !event.getDestinationIp().isBlank()
                 && event.getAction() != null && !event.getAction().isBlank()
+                && event.getHostname() != null && !event.getHostname().isBlank()
                 && event.getOutcome() != null && event.getOutcome() != EventOutcome.UNKNOWN
                 && event.getTimestampUtc() != null;
     }
 
     private String buildQuadKey(ForensicEvent event) {
-        String user = event.getUsername() != null ? event.getUsername().toLowerCase(Locale.ROOT) : "";
+        String user = event.getUsername() != null ? event.getUsername().trim().toLowerCase(Locale.ROOT) : "";
         return String.join("|",
+                event.getHostname().trim().toLowerCase(Locale.ROOT),
                 event.getSourceIp().trim().toLowerCase(Locale.ROOT),
                 event.getDestinationIp().trim().toLowerCase(Locale.ROOT),
                 event.getAction().trim().toUpperCase(Locale.ROOT),

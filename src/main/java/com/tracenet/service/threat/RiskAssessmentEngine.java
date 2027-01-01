@@ -116,14 +116,27 @@ public class RiskAssessmentEngine {
             entityMap.put(e.getId(), e);
         }
 
+        // Bulk load all supporting evidence links in a single query (eliminates N+1)
+        Map<UUID, List<RelationshipEvidence>> linksByRelId = new HashMap<>();
+        if (!relationships.isEmpty()) {
+            List<UUID> relIds = relationships.stream()
+                    .map(EntityRelationship::getId)
+                    .filter(Objects::nonNull)
+                    .toList();
+            if (!relIds.isEmpty()) {
+                for (RelationshipEvidence link : relationshipEvidenceRepository.findByRelationshipIdIn(relIds)) {
+                    linksByRelId.computeIfAbsent(link.getRelationshipId(), k -> new ArrayList<>()).add(link);
+                }
+            }
+        }
+
         // Track rules, node involvement, and scores per primary source entity (incident scope)
         Map<UUID, Set<String>> rulesBySource = new HashMap<>();
         Map<UUID, Set<UUID>> chainNodesBySource = new HashMap<>();
         Map<UUID, Double> rawIncidentScores = new HashMap<>();
         Map<UUID, Integer> entityScores = new HashMap<>();
-
-        // Detect pivot eligibility via BFS/reachability: source -> AUTH-001/002 -> target -> PIVOT-001 -> pivotTarget
         Map<UUID, Set<UUID>> pivotTargetsByNode = new HashMap<>();
+
         for (EntityRelationship rel : relationships) {
             if ("R-PIVOT-001".equalsIgnoreCase(rel.getRuleCode())) {
                 pivotTargetsByNode.computeIfAbsent(rel.getSourceEntityId(), k -> new HashSet<>())
@@ -131,12 +144,23 @@ public class RiskAssessmentEngine {
             }
         }
 
-        int alertsTouched = 0;
+        // PASS 1: Build complete order-independent incident graph and per-relationship contributions
+        record RelComputation(
+                EntityRelationship rel,
+                String ruleCode,
+                UUID primaryEntityId,
+                Set<UUID> supportingEventIds,
+                int distinctCount,
+                double contribution,
+                RuleParameters params
+        ) {}
+        List<RelComputation> computations = new ArrayList<>(relationships.size());
+
         for (EntityRelationship rel : relationships) {
             String ruleCode = rel.getRuleCode() != null ? rel.getRuleCode().toUpperCase(Locale.ROOT) : "UNKNOWN";
             UUID primaryEntityId = rel.getSourceEntityId();
 
-            List<RelationshipEvidence> links = relationshipEvidenceRepository.findByRelationshipId(rel.getId());
+            List<RelationshipEvidence> links = linksByRelId.getOrDefault(rel.getId(), List.of());
             Set<UUID> supportingEventIds = new LinkedHashSet<>();
             Set<UUID> distinctGroups = new HashSet<>();
             for (RelationshipEvidence link : links) {
@@ -148,7 +172,6 @@ public class RiskAssessmentEngine {
             double contribution = calculateRuleContribution(ruleCode, distinctCount);
             RuleParameters params = RULE_PARAMS.getOrDefault(ruleCode, DEFAULT_PARAMS);
 
-            // Track causal chain nodes for 4-node pivot bonus check
             rulesBySource.computeIfAbsent(primaryEntityId, k -> new HashSet<>()).add(ruleCode);
             Set<UUID> chainNodes = chainNodesBySource.computeIfAbsent(primaryEntityId, k -> new HashSet<>());
             chainNodes.add(rel.getSourceEntityId());
@@ -158,51 +181,59 @@ public class RiskAssessmentEngine {
                 rulesBySource.get(primaryEntityId).add("R-PIVOT-001");
             }
 
-            boolean eligibleForPivotBonus = "R-PIVOT-001".equals(ruleCode)
-                    && hasCausalPivotChain(primaryEntityId, rulesBySource, chainNodesBySource);
-            double alertScoreDouble = Math.min(MAX_SCORE, contribution + (eligibleForPivotBonus ? CAUSAL_PIVOT_BONUS : 0.0));
+            computations.add(new RelComputation(
+                    rel, ruleCode, primaryEntityId, supportingEventIds, distinctCount, contribution, params
+            ));
+        }
+
+        // PASS 2: Evaluate causal pivot bonus deterministically and persist alerts
+        int alertsTouched = 0;
+        for (RelComputation comp : computations) {
+            boolean eligibleForPivotBonus = "R-PIVOT-001".equals(comp.ruleCode())
+                    && hasCausalPivotChain(comp.primaryEntityId(), rulesBySource, chainNodesBySource);
+            double alertScoreDouble = Math.min(MAX_SCORE, comp.contribution() + (eligibleForPivotBonus ? CAUSAL_PIVOT_BONUS : 0.0));
             int alertScore = (int) Math.round(alertScoreDouble);
             AlertSeverity severity = scoreToSeverity(alertScore);
 
-            MitreAttackMapper.MitreTechnique mitre = mitreMapper.mapRule(ruleCode);
+            MitreAttackMapper.MitreTechnique mitre = mitreMapper.mapRule(comp.ruleCode());
 
             Map<String, Object> breakdown = new LinkedHashMap<>();
-            breakdown.put("ruleCode", ruleCode);
-            breakdown.put("baseWeight", params.baseWeight());
-            breakdown.put("ruleCap", params.cap());
-            breakdown.put("distinctObservationGroups", distinctCount);
-            breakdown.put("dampedContribution", contribution);
+            breakdown.put("ruleCode", comp.ruleCode());
+            breakdown.put("baseWeight", comp.params().baseWeight());
+            breakdown.put("ruleCap", comp.params().cap());
+            breakdown.put("distinctObservationGroups", comp.distinctCount());
+            breakdown.put("dampedContribution", comp.contribution());
             breakdown.put("causalPivotBonus", eligibleForPivotBonus ? CAUSAL_PIVOT_BONUS : 0.0);
             breakdown.put("finalAlertScore", alertScore);
             breakdown.put("mitreTechniqueId", mitre.techniqueId());
 
             Alert alert = alertRepository
-                    .findByInvestigationIdAndRuleCodeAndPrimaryEntityId(investigationId, ruleCode, primaryEntityId)
+                    .findByInvestigationIdAndRuleCodeAndPrimaryEntityId(investigationId, comp.ruleCode(), comp.primaryEntityId())
                     .orElseGet(() -> {
                         Alert created = new Alert();
                         created.setInvestigationId(investigationId);
-                        created.setRuleCode(ruleCode);
-                        created.setPrimaryEntityId(primaryEntityId);
+                        created.setRuleCode(comp.ruleCode());
+                        created.setPrimaryEntityId(comp.primaryEntityId());
                         created.setStatus(AlertStatus.OPEN);
                         return created;
                     });
 
             alert.setTitle(mitre.alertTitle());
-            alert.setDescription(rel.getExplanation());
+            alert.setDescription(comp.rel().getExplanation());
             alert.setSeverity(severity);
             alert.setRiskScore(alertScore);
-            alert.setConfidenceScore(rel.getConfidenceScore());
+            alert.setConfidenceScore(comp.rel().getConfidenceScore());
             alert.setMitreTactic(mitre.tactic());
             alert.setMitreTechniqueId(mitre.techniqueId());
             alert.setMitreTechniqueName(mitre.techniqueName());
-            alert.setSupportingEventIds(toJson(supportingEventIds.stream().map(UUID::toString).toList()));
+            alert.setSupportingEventIds(toJson(comp.supportingEventIds().stream().map(UUID::toString).toList()));
             alert.setScoreBreakdown(toJson(breakdown));
             alertRepository.save(alert);
             alertsTouched++;
 
-            rawIncidentScores.merge(primaryEntityId, contribution, Double::sum);
-            entityScores.merge(rel.getSourceEntityId(), alertScore, Math::max);
-            entityScores.merge(rel.getTargetEntityId(), Math.max(0, alertScore - 10), Math::max);
+            rawIncidentScores.merge(comp.primaryEntityId(), comp.contribution(), Double::sum);
+            entityScores.merge(comp.rel().getSourceEntityId(), alertScore, Math::max);
+            entityScores.merge(comp.rel().getTargetEntityId(), Math.max(0, alertScore - 10), Math::max);
         }
 
         // Apply strict 4-node causal pivot bonus at the incident level

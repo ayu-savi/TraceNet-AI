@@ -105,11 +105,45 @@ public class ThreatAssessmentService {
                 .filter(a -> a.getStatus() != AlertStatus.DISMISSED)
                 .toList();
 
-        List<Double> scores = activeAlerts.stream().map(a -> (double) a.getRiskScore()).toList();
-        int riskScore = riskEngine.aggregateCaseRisk(scores);
+        // Aggregate strictly per incident scope (primaryEntityId) matching RiskAssessmentEngine.assess()
+        Map<UUID, Double> incidentContributions = new LinkedHashMap<>();
+        Map<UUID, Double> incidentPivotBonuses = new LinkedHashMap<>();
+        for (Alert alert : activeAlerts) {
+            UUID scopeId = alert.getPrimaryEntityId() != null ? alert.getPrimaryEntityId() : alert.getId();
+            double contribution = alert.getRiskScore();
+            double pivotBonus = 0.0;
+            String breakdownJson = alert.getScoreBreakdown();
+            if (StringUtils.hasText(breakdownJson)) {
+                try {
+                    var node = objectMapper.readTree(breakdownJson);
+                    if (node.has("dampedContribution") && node.get("dampedContribution").isNumber()) {
+                        contribution = node.get("dampedContribution").asDouble();
+                    }
+                    if (node.has("causalPivotBonus") && node.get("causalPivotBonus").isNumber()) {
+                        pivotBonus = node.get("causalPivotBonus").asDouble();
+                    }
+                } catch (JsonProcessingException ignored) {
+                    // Fallback to alert.riskScore when legacy/manual breakdown JSON is absent
+                }
+            }
+            incidentContributions.merge(scopeId, contribution, Double::sum);
+            incidentPivotBonuses.merge(scopeId, pivotBonus, Math::max);
+        }
+
+        List<Double> incidentScores = new ArrayList<>();
+        int pivotBonusCount = 0;
+        for (Map.Entry<UUID, Double> entry : incidentContributions.entrySet()) {
+            double bonus = incidentPivotBonuses.getOrDefault(entry.getKey(), 0.0);
+            if (bonus > 0.0) {
+                pivotBonusCount++;
+            }
+            incidentScores.add(Math.min(RiskAssessmentEngine.MAX_SCORE, entry.getValue() + bonus));
+        }
+
+        int riskScore = riskEngine.aggregateCaseRisk(incidentScores);
         AlertSeverity severity = riskEngine.scoreToSeverity(riskScore);
 
-        return buildSummary(investigationId, riskScore, severity, 0, 0, 0);
+        return buildSummary(investigationId, riskScore, severity, 0, 0, pivotBonusCount);
     }
 
     @Transactional(readOnly = true)

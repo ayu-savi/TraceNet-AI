@@ -119,15 +119,16 @@ class RiskAssessmentEngineTest {
         when(entityRepository.findByInvestigationIdOrderByRiskScoreDescOccurrenceCountDesc(invId))
                 .thenReturn(List.of(attacker, user, bastion, target));
         when(observationGroupRepository.findByInvestigationId(invId)).thenReturn(List.of(group));
-        when(relationshipEvidenceRepository.findByRelationshipId(brute.getId()))
+        when(relationshipEvidenceRepository.findByRelationshipIdIn(any()))
                 .thenReturn(List.of(
                         new RelationshipEvidence(brute.getId(), canonicalEv, UUID.randomUUID()),
                         new RelationshipEvidence(brute.getId(), duplicateEv, UUID.randomUUID())
                 ));
-        when(relationshipEvidenceRepository.findByRelationshipId(login.getId())).thenReturn(List.of());
-        when(relationshipEvidenceRepository.findByRelationshipId(pivot.getId())).thenReturn(List.of());
 
         RiskAssessmentEngine.AssessmentResult result = engine.assess(invId);
+
+        org.mockito.Mockito.verify(relationshipEvidenceRepository, org.mockito.Mockito.never())
+                .findByRelationshipId(any());
 
         assertThat(result.alertsGeneratedOrUpdated()).isEqualTo(3);
         assertThat(result.causalPivotBonusCount()).isEqualTo(1);
