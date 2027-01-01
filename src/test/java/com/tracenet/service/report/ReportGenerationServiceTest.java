@@ -39,6 +39,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -126,5 +127,52 @@ class ReportGenerationServiceTest {
         String header = new String(pdfBytes, 0, 4, StandardCharsets.US_ASCII);
         assertThat(header).isEqualTo("%PDF");
         assertThat(service.sha256Hex(pdfBytes)).isEqualTo(response.sha256Hash());
+    }
+
+    @Test
+    @DisplayName("Should verify SHA-256 on download and reject tampered PDF bytes")
+    void shouldVerifySha256OnDownloadAndRejectTamperedPdf() throws Exception {
+        UUID invId = UUID.randomUUID();
+        UUID reportId = UUID.randomUUID();
+        String relPath = invId + "/" + reportId + ".pdf";
+        Path filePath = tempDir.resolve(relPath);
+        Files.createDirectories(filePath.getParent());
+        byte[] originalBytes = "%PDF-1.4 intact report".getBytes(StandardCharsets.US_ASCII);
+        Files.write(filePath, originalBytes);
+
+        ForensicReport report = new ForensicReport(
+                invId, "Intact Report", ReportType.EXECUTIVE_SUMMARY,
+                relPath, service.sha256Hex(originalBytes), originalBytes.length, UUID.randomUUID()
+        );
+        report.setId(reportId);
+
+        when(reportRepository.findByIdAndInvestigationId(reportId, invId)).thenReturn(Optional.of(report));
+
+        // Intact file succeeds
+        ReportGenerationService.DownloadedReport downloaded = service.downloadReport(invId, reportId);
+        assertThat(downloaded.sha256Hash()).isEqualTo(service.sha256Hex(originalBytes));
+
+        // Tampered file fails integrity check loudly
+        Files.write(filePath, "%PDF-1.4 TAMPERED BYTES".getBytes(StandardCharsets.US_ASCII));
+        assertThatThrownBy(() -> service.downloadReport(invId, reportId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SHA-256 mismatch");
+    }
+
+    @Test
+    @DisplayName("Should reject path traversal storage path on report download")
+    void shouldRejectPathTraversalOnDownload() {
+        UUID invId = UUID.randomUUID();
+        UUID reportId = UUID.randomUUID();
+        ForensicReport malicious = new ForensicReport(
+                invId, "Bad Path", ReportType.EXECUTIVE_SUMMARY,
+                "../../etc/passwd", "a".repeat(64), 10L, UUID.randomUUID()
+        );
+        malicious.setId(reportId);
+
+        when(reportRepository.findByIdAndInvestigationId(reportId, invId)).thenReturn(Optional.of(malicious));
+
+        assertThatThrownBy(() -> service.downloadReport(invId, reportId))
+                .isInstanceOf(SecurityException.class);
     }
 }

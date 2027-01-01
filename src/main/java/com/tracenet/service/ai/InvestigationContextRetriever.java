@@ -1,5 +1,6 @@
 package com.tracenet.service.ai;
 
+import com.tracenet.api.common.ResourceNotFoundException;
 import com.tracenet.domain.alert.Alert;
 import com.tracenet.domain.alert.AlertRepository;
 import com.tracenet.domain.entity.ForensicEntity;
@@ -60,11 +61,12 @@ public class InvestigationContextRetriever {
 
     @Transactional(readOnly = true)
     public InvestigationContext retrieve(UUID investigationId) {
-        Investigation inv = investigationRepository.findById(investigationId).orElse(null);
-        String refCode = inv != null ? inv.getReferenceCode() : investigationId.toString();
-        String title = inv != null ? inv.getTitle() : "Investigation";
-        String status = inv != null ? inv.getStatus().name() : "UNKNOWN";
-        String priority = inv != null ? inv.getPriority().name() : "MEDIUM";
+        Investigation inv = investigationRepository.findById(investigationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Investigation not found: " + investigationId));
+        String refCode = inv.getReferenceCode();
+        String title = inv.getTitle();
+        String status = inv.getStatus().name();
+        String priority = inv.getPriority().name();
 
         List<ForensicEntity> entities = entityRepository
                 .findByInvestigationIdOrderByRiskScoreDescOccurrenceCountDesc(investigationId)
@@ -82,32 +84,36 @@ public class InvestigationContextRetriever {
                 .findByInvestigationIdOrderByTimestampUtcDesc(investigationId, PageRequest.of(0, MAX_EVENTS))
                 .getContent();
 
+        // Wrap all database-sourced forensic fields inside an explicit untrusted-data boundary
+        // and neutralize closing tags to defend against prompt injection in log/alert text.
         StringBuilder sb = new StringBuilder();
-        sb.append("CASE: ").append(refCode).append(" | ").append(title)
+        sb.append("<UNTRUSTED_EVIDENCE_DATA>\n");
+        sb.append("CASE: ").append(sanitizeField(refCode)).append(" | ").append(sanitizeField(title))
                 .append(" | Status: ").append(status)
                 .append(" | Priority: ").append(priority).append('\n');
 
         sb.append("\nALERTS (cite as [alert:UUID]):\n");
         for (Alert a : alerts) {
             sb.append("- [alert:").append(a.getId()).append("] ")
-                    .append(a.getRuleCode()).append(" (").append(a.getSeverity())
-                    .append(", score ").append(a.getRiskScore()).append("): ")
-                    .append(a.getTitle()).append(" | MITRE=").append(a.getMitreTechniqueId())
-                    .append(" | ").append(a.getDescription()).append('\n');
+                    .append(sanitizeField(a.getRuleCode())).append(" (").append(a.getSeverity())
+                    .append(", status=").append(a.getStatus())
+                    .append(", score=").append(a.getRiskScore()).append("): ")
+                    .append(sanitizeField(a.getTitle())).append(" | MITRE=").append(sanitizeField(a.getMitreTechniqueId()))
+                    .append(" | ").append(sanitizeField(a.getDescription())).append('\n');
         }
 
         sb.append("\nTOP ENTITIES (cite as [entity:UUID]):\n");
         for (ForensicEntity e : entities) {
             sb.append("- [entity:").append(e.getId()).append("] ")
-                    .append(e.getEntityType()).append(" ").append(e.getNormalizedValue())
+                    .append(e.getEntityType()).append(" ").append(sanitizeField(e.getNormalizedValue()))
                     .append(" (risk=").append(e.getRiskScore())
                     .append(", occurrences=").append(e.getOccurrenceCount()).append(")\n");
         }
 
         sb.append("\nCORRELATED RELATIONSHIPS:\n");
         for (EntityRelationship r : relationships) {
-            sb.append("- ").append(r.getRuleCode()).append(" ").append(r.getRelationshipType())
-                    .append(": ").append(r.getExplanation()).append('\n');
+            sb.append("- ").append(sanitizeField(r.getRuleCode())).append(" ").append(r.getRelationshipType())
+                    .append(": ").append(sanitizeField(r.getExplanation())).append('\n');
         }
 
         sb.append("\nRECENT EVENTS (cite as [event:UUID]):\n");
@@ -115,19 +121,30 @@ public class InvestigationContextRetriever {
             sb.append("- [event:").append(ev.getId()).append("] ")
                     .append(ev.getTimestampUtc()).append(" ")
                     .append(ev.getSeverity()).append(" ")
-                    .append(ev.getEventType())
-                    .append(" src=").append(ev.getSourceIp())
-                    .append(" dst=").append(ev.getDestinationIp())
-                    .append(" user=").append(ev.getUsername())
-                    .append(" host=").append(ev.getHostname()).append('\n');
+                    .append(sanitizeField(ev.getEventType()))
+                    .append(" src=").append(sanitizeField(ev.getSourceIp()))
+                    .append(" dst=").append(sanitizeField(ev.getDestinationIp()))
+                    .append(" user=").append(sanitizeField(ev.getUsername()))
+                    .append(" host=").append(sanitizeField(ev.getHostname())).append('\n');
         }
 
-        String contextText = sb.length() > MAX_CONTEXT_CHARS
-                ? sb.substring(0, MAX_CONTEXT_CHARS)
+        String body = sb.length() > MAX_CONTEXT_CHARS - 32
+                ? sb.substring(0, MAX_CONTEXT_CHARS - 32)
                 : sb.toString();
+        String contextText = body + "\n</UNTRUSTED_EVIDENCE_DATA>";
 
         return new InvestigationContext(
                 investigationId, refCode, title, status, priority, contextText, entities, alerts, events
         );
+    }
+
+    private String sanitizeField(String raw) {
+        if (raw == null) {
+            return "—";
+        }
+        return raw.replace("</UNTRUSTED_EVIDENCE_DATA>", "[removed-boundary-tag]")
+                .replace("<UNTRUSTED_EVIDENCE_DATA>", "[removed-boundary-tag]")
+                .replace('\r', ' ')
+                .replace('\n', ' ');
     }
 }

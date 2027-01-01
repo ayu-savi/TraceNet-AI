@@ -60,6 +60,9 @@ public class AiAssistantService {
 
     @Transactional(readOnly = true)
     public List<AiConversationResponse> listConversations(UUID investigationId) {
+        if (!investigationRepository.existsById(investigationId)) {
+            throw new ResourceNotFoundException("Investigation not found: " + investigationId);
+        }
         return conversationRepository.findByInvestigationIdOrderByUpdatedAtDesc(investigationId).stream()
                 .map(this::toConversationResponse)
                 .toList();

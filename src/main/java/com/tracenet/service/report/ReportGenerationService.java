@@ -96,8 +96,9 @@ public class ReportGenerationService {
         List<Alert> alerts = alertRepository
                 .findByInvestigationIdOrderByRiskScoreDescCreatedAtDesc(investigationId);
 
-        List<Double> scores = alerts.stream().map(a -> (double) a.getRiskScore()).toList();
-        int overallRisk = riskEngine.aggregateCaseRisk(scores);
+        // Use shared incident-scoped risk calculation (excludes DISMISSED alerts) for parity with threat summary
+        RiskAssessmentEngine.IncidentRiskSummary riskSummary = riskEngine.calculateIncidentScopedRisk(alerts);
+        int overallRisk = riskSummary.riskScore();
 
         String xhtml = buildXhtml(inv, title, effectiveType, overallRisk, entities, relationships, alerts);
         byte[] pdfBytes = renderPdf(xhtml);
@@ -132,6 +133,9 @@ public class ReportGenerationService {
 
     @Transactional(readOnly = true)
     public List<ReportResponse> listReports(UUID investigationId) {
+        if (!investigationRepository.existsById(investigationId)) {
+            throw new ResourceNotFoundException("Investigation not found: " + investigationId);
+        }
         return reportRepository.findByInvestigationIdOrderByGeneratedAtDesc(investigationId).stream()
                 .map(this::toResponse)
                 .toList();
@@ -142,11 +146,22 @@ public class ReportGenerationService {
         ForensicReport report = reportRepository.findByIdAndInvestigationId(reportId, investigationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Report not found: " + reportId));
         Path path = resolveSafePath(report.getStoragePath());
+        if (Files.isSymbolicLink(path)) {
+            throw new SecurityException("Symbolic link report artifact rejected");
+        }
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
             throw new ResourceNotFoundException("Report PDF file missing from storage: " + reportId);
         }
         try {
-            byte[] content = Files.readAllBytes(path);
+            Path realPath = path.toRealPath(LinkOption.NOFOLLOW_LINKS);
+            if (!realPath.startsWith(reportsRoot)) {
+                throw new SecurityException("Report path traversal rejected");
+            }
+            byte[] content = Files.readAllBytes(realPath);
+            String computedSha256 = sha256Hex(content);
+            if (!computedSha256.equalsIgnoreCase(report.getSha256Hash())) {
+                throw new IllegalStateException("Report integrity check failed: stored SHA-256 mismatch");
+            }
             String safeFileName = report.getTitle().replaceAll("[^A-Za-z0-9._\\-]", "_") + ".pdf";
             return new DownloadedReport(safeFileName, report.getSha256Hash(), content);
         } catch (IOException ex) {
@@ -257,6 +272,8 @@ public class ReportGenerationService {
             }
         }
 
+        sb.append("<h2>Integrity &amp; Methodology Notice</h2>")
+                .append("<p>Risk scores are heuristic, incident-scoped indicators (per-rule caps, observation-group duplicate damping, and causal pivot bonuses) excluding DISMISSED alerts. They are investigative aids and not confirmed threat verdicts. Verify PDF integrity against the <code>X-Content-SHA256</code> response header and database record.</p>");
         sb.append("</body></html>");
         return sb.toString();
     }

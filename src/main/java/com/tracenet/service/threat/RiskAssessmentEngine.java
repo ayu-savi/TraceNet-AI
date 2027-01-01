@@ -37,6 +37,11 @@ public class RiskAssessmentEngine {
             int causalPivotBonusCount
     ) {}
 
+    public record IncidentRiskSummary(
+            int riskScore,
+            int pivotBonusCount
+    ) {}
+
     private final EntityRelationshipRepository relationshipRepository;
     private final RelationshipEvidenceRepository relationshipEvidenceRepository;
     private final EventObservationGroupRepository observationGroupRepository;
@@ -101,6 +106,54 @@ public class RiskAssessmentEngine {
         if (score >= 55) return AlertSeverity.HIGH;
         if (score >= 30) return AlertSeverity.MEDIUM;
         return AlertSeverity.LOW;
+    }
+
+    /**
+     * Aggregates persisted alerts strictly per incident scope (primaryEntityId),
+     * excluding analyst-DISMISSED alerts. Shared single source of truth for
+     * ThreatAssessmentService.getSummary() and ReportGenerationService.generateReport().
+     */
+    public IncidentRiskSummary calculateIncidentScopedRisk(List<Alert> alerts) {
+        if (alerts == null || alerts.isEmpty()) {
+            return new IncidentRiskSummary(0, 0);
+        }
+        Map<UUID, Double> incidentContributions = new LinkedHashMap<>();
+        Map<UUID, Double> incidentPivotBonuses = new LinkedHashMap<>();
+        for (Alert alert : alerts) {
+            if (alert.getStatus() == AlertStatus.DISMISSED) {
+                continue;
+            }
+            UUID scopeId = alert.getPrimaryEntityId() != null ? alert.getPrimaryEntityId() : alert.getId();
+            double contribution = alert.getRiskScore();
+            double pivotBonus = 0.0;
+            String breakdownJson = alert.getScoreBreakdown();
+            if (breakdownJson != null && !breakdownJson.isBlank()) {
+                try {
+                    var node = objectMapper.readTree(breakdownJson);
+                    if (node.has("dampedContribution") && node.get("dampedContribution").isNumber()) {
+                        contribution = node.get("dampedContribution").asDouble();
+                    }
+                    if (node.has("causalPivotBonus") && node.get("causalPivotBonus").isNumber()) {
+                        pivotBonus = node.get("causalPivotBonus").asDouble();
+                    }
+                } catch (JsonProcessingException ignored) {
+                    // Fallback to alert.riskScore when legacy/manual breakdown JSON is absent
+                }
+            }
+            incidentContributions.merge(scopeId, contribution, Double::sum);
+            incidentPivotBonuses.merge(scopeId, pivotBonus, Math::max);
+        }
+
+        List<Double> incidentScores = new ArrayList<>();
+        int pivotBonusCount = 0;
+        for (Map.Entry<UUID, Double> entry : incidentContributions.entrySet()) {
+            double bonus = incidentPivotBonuses.getOrDefault(entry.getKey(), 0.0);
+            if (bonus > 0.0) {
+                pivotBonusCount++;
+            }
+            incidentScores.add(Math.min(MAX_SCORE, entry.getValue() + bonus));
+        }
+        return new IncidentRiskSummary(aggregateCaseRisk(incidentScores), pivotBonusCount);
     }
 
     public AssessmentResult assess(UUID investigationId) {
