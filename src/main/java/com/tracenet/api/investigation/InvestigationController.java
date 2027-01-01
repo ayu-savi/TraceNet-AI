@@ -2,11 +2,13 @@ package com.tracenet.api.investigation;
 
 import com.tracenet.api.common.ApiResponse;
 import com.tracenet.api.common.PagedResponse;
+import com.tracenet.api.intelligence.dto.InvestigationOverviewResponse;
 import com.tracenet.api.investigation.dto.*;
 import com.tracenet.auth.UserPrincipal;
 import com.tracenet.domain.investigation.InvestigationPriority;
 import com.tracenet.domain.investigation.InvestigationStatus;
 import com.tracenet.service.InvestigationService;
+import com.tracenet.service.intelligence.WorkspaceIntelligenceService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -23,9 +25,14 @@ import java.util.UUID;
 public class InvestigationController {
 
     private final InvestigationService investigationService;
+    private final WorkspaceIntelligenceService intelligenceService;
 
-    public InvestigationController(InvestigationService investigationService) {
+    public InvestigationController(
+            InvestigationService investigationService,
+            WorkspaceIntelligenceService intelligenceService
+    ) {
         this.investigationService = investigationService;
+        this.intelligenceService = intelligenceService;
     }
 
     @GetMapping
@@ -69,6 +76,13 @@ public class InvestigationController {
     public ResponseEntity<ApiResponse<InvestigationResponse>> getInvestigation(@PathVariable UUID id) {
         InvestigationResponse response = investigationService.getInvestigation(id);
         return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    @GetMapping("/{id}/overview")
+    @PreAuthorize("@investigationAccessEvaluator.hasAccess(#id, principal)")
+    public ResponseEntity<ApiResponse<InvestigationOverviewResponse>> getInvestigationOverview(@PathVariable UUID id) {
+        InvestigationOverviewResponse overview = intelligenceService.getInvestigationOverview(id);
+        return ResponseEntity.ok(ApiResponse.ok(overview));
     }
 
     @PutMapping("/{id}")

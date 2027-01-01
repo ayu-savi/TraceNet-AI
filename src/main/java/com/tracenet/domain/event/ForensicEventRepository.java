@@ -41,4 +41,7 @@ public interface ForensicEventRepository extends JpaRepository<ForensicEvent, UU
     long countByEvidenceId(UUID evidenceId);
 
     long countByInvestigationIdIn(Collection<UUID> investigationIds);
+
+    @Query("SELECT e.investigationId, COUNT(e) FROM ForensicEvent e WHERE e.investigationId IN :ids GROUP BY e.investigationId")
+    List<Object[]> countGroupedByInvestigation(@Param("ids") Collection<UUID> ids);
 }
