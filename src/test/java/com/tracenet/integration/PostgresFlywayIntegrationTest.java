@@ -70,17 +70,17 @@ class PostgresFlywayIntegrationTest {
     private ProcessingJobService processingJobService;
 
     @Test
-    @DisplayName("Flyway V1-V6 migrations validate schema and health endpoint reports PostgreSQL UP")
+    @DisplayName("Flyway V1-V9 migrations validate schema and health endpoint reports PostgreSQL UP")
     void flywayMigrationsAndHealthCheckPassOnPostgres() throws Exception {
         assertThat(flyway.info().current()).isNotNull();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("6");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
 
         mockMvc.perform(get("/api/v1/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("UP"))
                 .andExpect(jsonPath("$.data.telemetry.database").value("PostgreSQL"))
                 .andExpect(jsonPath("$.data.telemetry.databaseStatus").value("UP"))
-                .andExpect(jsonPath("$.data.telemetry.schemaVersion").value("V6"));
+                .andExpect(jsonPath("$.data.telemetry.schemaVersion").value("V9"));
     }
 
     @Test
