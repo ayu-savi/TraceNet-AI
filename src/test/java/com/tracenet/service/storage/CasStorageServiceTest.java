@@ -11,12 +11,20 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
+import java.util.EnumSet;
 import java.util.HexFormat;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -62,6 +70,13 @@ class CasStorageServiceTest {
         assertThat(Files.exists(stored.finalPath())).isTrue();
         assertThat(Files.readAllBytes(stored.finalPath())).isEqualTo(content);
         assertThat(stored.finalPath().toFile().canWrite()).isFalse();
+        if (Files.getFileAttributeView(stored.finalPath(), PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS) != null) {
+            Set<PosixFilePermission> perms = Files.getPosixFilePermissions(stored.finalPath(), LinkOption.NOFOLLOW_LINKS);
+            assertThat(perms).isEqualTo(EnumSet.of(PosixFilePermission.OWNER_READ));
+        }
+        try (Stream<Path> stagingEntries = Files.list(casStorageService.getStagingDir())) {
+            assertThat(stagingEntries).isEmpty();
+        }
 
         verify(leaseRepository).save(any(UploadLease.class));
         verify(leaseRepository).bindTargetSha256(any(), eq(expectedHash), any(), any());
@@ -81,6 +96,32 @@ class CasStorageServiceTest {
         assertThat(second.duplicate()).isTrue();
         assertThat(second.sha256Hash()).isEqualTo(first.sha256Hash());
         assertThat(second.finalPath()).isEqualTo(first.finalPath());
+    }
+
+    @Test
+    @DisplayName("Should clean up staging file and lease when upload stream fails mid-write")
+    void shouldCleanUpStagingFileAndLeaseOnStreamFailure() throws Exception {
+        InputStream failingStream = new InputStream() {
+            private int calls = 0;
+
+            @Override
+            public int read() throws IOException {
+                if (calls++ == 0) {
+                    return 'A';
+                }
+                throw new IOException("Simulated stream interruption");
+            }
+        };
+
+        assertThatThrownBy(() -> casStorageService.store(failingStream, UUID.randomUUID()))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Simulated stream interruption");
+
+        try (Stream<Path> stagingEntries = Files.list(casStorageService.getStagingDir())) {
+            assertThat(stagingEntries).isEmpty();
+        }
+        verify(leaseRepository).save(any(UploadLease.class));
+        verify(leaseRepository).deleteById(any());
     }
 
     @Test

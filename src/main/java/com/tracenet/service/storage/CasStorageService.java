@@ -13,6 +13,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.*;
 import java.nio.file.attribute.DosFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
@@ -152,18 +153,25 @@ public class CasStorageService {
     }
 
     public void markReadOnly(Path path) throws IOException {
-        DosFileAttributeView dosView = Files.getFileAttributeView(path, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        PosixFileAttributeView posixView = Files.getFileAttributeView(
+                path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (posixView != null) {
+            try {
+                Set<PosixFilePermission> perms = EnumSet.of(PosixFilePermission.OWNER_READ);
+                posixView.setPermissions(perms);
+                return;
+            } catch (UnsupportedOperationException ex) {
+                log.debug("POSIX permissions unsupported on {}, falling back", path);
+            }
+        }
+        DosFileAttributeView dosView = Files.getFileAttributeView(
+                path, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
         if (dosView != null) {
             dosView.setReadOnly(true);
             return;
         }
-        try {
-            Set<PosixFilePermission> perms = EnumSet.of(PosixFilePermission.OWNER_READ);
-            Files.setPosixFilePermissions(path, perms);
-        } catch (UnsupportedOperationException ex) {
-            if (!path.toFile().setReadOnly()) {
-                log.warn("Could not enforce read-only attribute on CAS blob {}", path);
-            }
+        if (!path.toFile().setReadOnly()) {
+            log.warn("Could not enforce read-only attribute on CAS blob {}", path);
         }
     }
 
